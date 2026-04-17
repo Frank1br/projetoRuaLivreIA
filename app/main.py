@@ -5,6 +5,8 @@ from app.config import get_settings
 from app.database import get_db
 from app.models import Regiao, Camera, Usuario
 from app.schemas import DeteccaoResponse, LoginRequest
+from app.services.ai_service import get_model
+
 settings = get_settings()
 
 app = FastAPI(
