@@ -1,0 +1,128 @@
+from sqlalchemy import Column, Integer, String, Float, DateTime, Boolean, ForeignKey, Text
+from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
+from app.database.base import Base
+
+
+class Regiao(Base):
+    __tablename__ = "regiao"
+
+    id = Column(Integer, primary_key=True, index=True)
+    nome = Column(String(100), nullable=False)
+    descricao = Column(Text)
+    geom = Column(Text)
+
+    cameras = relationship("Camera", back_populates="regiao")
+    alagamentos = relationship("Alagamento", back_populates="regiao")
+
+
+class Camera(Base):
+    __tablename__ = "camera"
+
+    id = Column(Integer, primary_key=True, index=True)
+    regiao_id = Column(Integer, ForeignKey("regiao.id"), nullable=False)
+    endereco_rtsp = Column(String(500), nullable=False)
+    localizacao = Column(String(200))
+    status = Column(String(20), default="ativo")
+    criado_em = Column(DateTime, server_default=func.now())
+
+    regiao = relationship("Regiao", back_populates="cameras")
+    deteccoes = relationship("DeteccaoIA", back_populates="camera")
+    alagamentos = relationship("Alagamento", back_populates="camera")
+    logs = relationship("LogIA", back_populates="camera")
+
+
+class DeteccaoIA(Base):
+    __tablename__ = "deteccao_ia"
+
+    id = Column(Integer, primary_key=True, index=True)
+    camera_id = Column(Integer, ForeignKey("camera.id"), nullable=False)
+    data_hora = Column(DateTime, server_default=func.now())
+    confianca = Column(Float)
+    imagem_url = Column(String(500))
+    nivel_agua_estimado = Column(Float)
+
+    camera = relationship("Camera", back_populates="deteccoes")
+    alagamentos = relationship("Alagamento", back_populates="deteccao")
+
+
+class NivelRisco(Base):
+    __tablename__ = "nivel_risco"
+
+    id = Column(Integer, primary_key=True, index=True)
+    descricao = Column(String(50), nullable=False)
+    cor = Column(String(20))
+    limite_min = Column(Float)
+    limite_max = Column(Float)
+
+
+class Alagamento(Base):
+    __tablename__ = "alagamento"
+
+    id = Column(Integer, primary_key=True, index=True)
+    camera_id = Column(Integer, ForeignKey("camera.id"), nullable=False)
+    regiao_id = Column(Integer, ForeignKey("regiao.id"), nullable=False)
+    deteccao_id = Column(Integer, ForeignKey("deteccao_ia.id"), nullable=False)
+    risco_id = Column(Integer, ForeignKey("nivel_risco.id"))
+    data_hora = Column(DateTime, server_default=func.now())
+    nivel_agua = Column(Float)
+    confianca = Column(Float)
+    localizacao = Column(String(200))
+    status = Column(String(20), default="ativo")
+    criado_em = Column(DateTime, server_default=func.now())
+
+    camera = relationship("Camera", back_populates="alagamentos")
+    regiao = relationship("Regiao", back_populates="alagamentos")
+    deteccao = relationship("DeteccaoIA", back_populates="alagamentos")
+    alertas = relationship("Alerta", back_populates="alagamento")
+    historicos = relationship("HistoricoAlagamento", back_populates="alagamento")
+
+
+class Alerta(Base):
+    __tablename__ = "alerta"
+
+    id = Column(Integer, primary_key=True, index=True)
+    alagamento_id = Column(Integer, ForeignKey("alagamento.id"), nullable=False)
+    nivel_risco_id = Column(Integer, ForeignKey("nivel_risco.id"))
+    mensagem = Column(Text)
+    enviado = Column(Boolean, default=False)
+    data_envio = Column(DateTime)
+
+    alagamento = relationship("Alagamento", back_populates="alertas")
+
+
+class HistoricoAlagamento(Base):
+    __tablename__ = "historico_alagamento"
+
+    id = Column(Integer, primary_key=True, index=True)
+    alagamento_id = Column(Integer, ForeignKey("alagamento.id"), nullable=False)
+    risco_id = Column(Integer, ForeignKey("nivel_risco.id"))
+    nivel_agua = Column(Float)
+    data_registro = Column(DateTime, server_default=func.now())
+
+    alagamento = relationship("Alagamento", back_populates="historicos")
+
+
+class LogIA(Base):
+    __tablename__ = "log_ia"
+
+    id = Column(Integer, primary_key=True, index=True)
+    camera_id = Column(Integer, ForeignKey("camera.id"), nullable=False)
+    data_hora = Column(DateTime, server_default=func.now())
+    tempo_processamento = Column(Float)
+    erro = Column(Boolean, default=False)
+    descricao = Column(Text)
+
+    camera = relationship("Camera", back_populates="logs")
+
+
+class Usuario(Base):
+    __tablename__ = "usuario"
+
+    id = Column(Integer, primary_key=True, index=True)
+    nome = Column(String(100), nullable=False)
+    email = Column(String(200), unique=True, nullable=False, index=True)
+    senha_hash = Column(String(200), nullable=False)
+    nivel_acesso = Column(String(20), default="usuario")
+    status = Column(String(20), default="ativo")
+    criado_em = Column(DateTime, server_default=func.now())

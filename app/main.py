@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from app.config import get_settings
 from app.database import get_db
+from app.models import Regiao, Camera, Usuario
 
 settings = get_settings()
 
