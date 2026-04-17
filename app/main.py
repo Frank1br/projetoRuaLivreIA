@@ -4,7 +4,7 @@ from sqlalchemy import text
 from app.config import get_settings
 from app.database import get_db
 from app.models import Regiao, Camera, Usuario
-
+from app.schemas import DeteccaoResponse, LoginRequest
 settings = get_settings()
 
 app = FastAPI(
