@@ -1,11 +1,10 @@
 from fastapi import FastAPI, Depends
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from app.config import get_settings
 from app.database import get_db
-from app.models import Regiao, Camera, Usuario
-from app.schemas import DeteccaoResponse, LoginRequest
-from app.services.ai_service import get_model
+from app.routes import auth_routes, flood_routes, camera_routes, dashboard_routes
 
 settings = get_settings()
 
@@ -15,15 +14,26 @@ app = FastAPI(
     version="1.0.0",
 )
 
-@app.get("/")
-def root():
-    return {
-        "app": settings.app_name,
-        "status": "online",
-        "debug": settings.debug,
-    }
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://localhost:5173", "*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-@app.get("/health/db")
+app.include_router(auth_routes.router)
+app.include_router(flood_routes.router)
+app.include_router(camera_routes.router)
+app.include_router(dashboard_routes.router)
+
+
+@app.get("/", tags=["Health"])
+def root():
+    return {"app": settings.app_name, "status": "online"}
+
+
+@app.get("/health/db", tags=["Health"])
 def health_db(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
