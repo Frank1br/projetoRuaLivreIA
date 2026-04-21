@@ -9,12 +9,14 @@ from app.services.detection_service import analyze_frame
 from app.services.alert_service import criar_alerta
 from app.services.validators import validar_camera_existe
 from app.auth.dependencies import get_current_user
+from app.services.altitude_service import get_altitude, classificar_risco_altimetrico, calcular_fator_risco_altimetrico
+from app.services.ipp_service import calcular_ipp, calcular_ipp_todas_cameras
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/flood", tags=["Deteccao de Alagamento"])
 
 
-@router.post("/analyze/{camera_id}", response_model=DeteccaoResponse)
+@router.post("/analyze/{camera_id}")
 async def analyze_camera_frame(
     camera_id: int,
     image: UploadFile = File(...),
@@ -73,15 +75,28 @@ async def analyze_camera_frame(
     db.add(log)
     db.commit()
 
-    return DeteccaoResponse(
-        camera_id=camera_id,
-        coverage_percent=resultado["coverage_percent"],
-        confidence=resultado["confidence"],
-        regions_detected=resultado["regions_detected"],
-        nivel=resultado["nivel"],
-        cor=resultado["cor"],
-        tempo_processamento_ms=resultado["tempo_processamento_ms"],
-    )
+    # Dados altimetricos
+    altitude = get_altitude(camera_id)
+    risco_altimetrico = classificar_risco_altimetrico(altitude)
+    fator_risco = calcular_fator_risco_altimetrico(altitude)
+    score_ajustado = resultado["coverage_percent"] * fator_risco
+
+    return {
+        "camera_id": camera_id,
+        "coverage_percent": resultado["coverage_percent"],
+        "confidence": resultado["confidence"],
+        "regions_detected": resultado["regions_detected"],
+        "nivel": resultado["nivel"],
+        "cor": resultado["cor"],
+        "tempo_processamento_ms": resultado["tempo_processamento_ms"],
+        "altitude": {
+            "metros": altitude,
+            "fator_risco": fator_risco,
+            "classificacao": risco_altimetrico["nivel"],
+            "descricao": risco_altimetrico["descricao"],
+        },
+        "score_ajustado": round(score_ajustado, 2),
+    }
 
 
 @router.get("/alagamentos", response_model=list[AlagamentoResponse])
@@ -105,3 +120,33 @@ def resolver_alagamento(alagamento_id: int, db: Session = Depends(get_db), user=
     alagamento.status = "resolvido"
     db.commit()
     return {"message": f"Alagamento {alagamento_id} resolvido"}
+
+
+@router.get("/ipp/{camera_id}")
+def get_ipp_camera(
+    camera_id: int,
+    dias: int = 30,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Retorna o Indice de Periculosidade por Ponto de uma camera."""
+    validar_camera_existe(db, camera_id)
+    resultado = calcular_ipp(db, camera_id, dias)
+    resultado["camera_id"] = camera_id
+    return resultado
+
+
+@router.get("/ipp")
+def get_ipp_ranking(
+    dias: int = 30,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """
+    Retorna o ranking de periculosidade de todas as cameras ativas.
+    Ordenado do ponto mais perigoso para o menos perigoso.
+    Usado no dashboard para mapa de calor e priorizacao de obras.
+    """
+    cameras = db.query(Camera.id).filter_by(status="ativo").all()
+    camera_ids = [c.id for c in cameras]
+    return calcular_ipp_todas_cameras(db, camera_ids, dias)
