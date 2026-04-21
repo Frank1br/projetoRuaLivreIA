@@ -39,12 +39,12 @@ async def analyze_frame(image: UploadFile) -> dict:
         elapsed_ms = (time.time() - start_time) * 1000
 
         return {
-            "coverage_percent": round(coverage, 2),
-            "confidence": round(confidence, 4),
-            "regions_detected": regions,
+            "coverage_percent": float(round(coverage, 2)),
+            "confidence": float(round(confidence, 4)),
+            "regions_detected": int(regions),
             "nivel": nivel,
             "cor": cor,
-            "tempo_processamento_ms": round(elapsed_ms, 1),
+            "tempo_processamento_ms": float(round(elapsed_ms, 1)),
         }
     finally:
         if os.path.exists(tmp_path):
