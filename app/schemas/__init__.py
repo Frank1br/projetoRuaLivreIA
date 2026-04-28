@@ -1,6 +1,7 @@
 from app.schemas.schemas import (
     DeteccaoResponse, AlagamentoCreate, AlagamentoResponse,
     AlertaResponse, CameraCreate, CameraResponse,
-    DashboardStats, UsuarioCreate, UsuarioResponse,
+    DashboardStats, DashboardCompleto,  
+    UsuarioCreate, UsuarioResponse,
     LoginRequest, TokenResponse
 )
