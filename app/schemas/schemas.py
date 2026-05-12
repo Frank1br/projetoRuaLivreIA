@@ -60,21 +60,29 @@ class AlertaResponse(BaseModel):
 # ==================== CÂMERA ====================
 
 class CameraCreate(BaseModel):
-    regiao_id: int
+    regiao_id:     int
     endereco_rtsp: str
-    localizacao: Optional[str] = None
-
+    localizacao:   Optional[str] = None
+    latitude:      Optional[float] = None
+    longitude:     Optional[float] = None
+    altitude_m:    Optional[float] = None
+    bairro:        Optional[str] = None
+    municipio:     Optional[str] = None
 
 class CameraResponse(BaseModel):
-    id: int
-    regiao_id: int
+    id:            int
+    regiao_id:     int
     endereco_rtsp: str
-    localizacao: Optional[str]
-    status: str
+    localizacao:   Optional[str]
+    status:        str
+    latitude:      Optional[float]
+    longitude:     Optional[float]
+    altitude_m:    Optional[float]
+    bairro:        Optional[str]
+    municipio:     Optional[str]
 
     class Config:
         from_attributes = True
-
 
 # ==================== DASHBOARD ====================
 

@@ -27,6 +27,11 @@ def criar_camera(dados: CameraCreate, db: Session = Depends(get_db), user=Depend
         regiao_id=dados.regiao_id,
         endereco_rtsp=dados.endereco_rtsp,
         localizacao=dados.localizacao,
+        latitude=dados.latitude,
+        longitude=dados.longitude,
+        altitude_m=dados.altitude_m,
+        bairro=dados.bairro,
+        municipio=dados.municipio,
     )
     db.add(camera)
     db.commit()
@@ -44,3 +49,41 @@ def atualizar_status(camera_id: int, status: str, db: Session = Depends(get_db),
     camera.status = status
     db.commit()
     return {"message": f"Camera {camera_id} atualizada para {status}"}
+
+
+@router.patch("/{camera_id}/localizacao")
+def atualizar_localizacao(
+    camera_id: int,
+    latitude: float,
+    longitude: float,
+    altitude_m: float | None = None,
+    bairro: str | None = None,
+    municipio: str | None = None,
+    db: Session = Depends(get_db),
+    user=Depends(require_admin),
+):
+    """Atualiza as coordenadas geográficas de uma câmera. Requer admin."""
+    camera = db.query(Camera).filter_by(id=camera_id).first()
+    if not camera:
+        raise HTTPException(404, "Camera nao encontrada")
+
+    camera.latitude  = latitude
+    camera.longitude = longitude
+    if altitude_m is not None:
+        camera.altitude_m = altitude_m
+    if bairro is not None:
+        camera.bairro = bairro
+    if municipio is not None:
+        camera.municipio = municipio
+
+    db.commit()
+    db.refresh(camera)
+    return {
+        "message":    f"Localizacao da camera {camera_id} atualizada",
+        "camera_id":  camera_id,
+        "latitude":   camera.latitude,
+        "longitude":  camera.longitude,
+        "altitude_m": camera.altitude_m,
+        "bairro":     camera.bairro,
+        "municipio":  camera.municipio,
+    }

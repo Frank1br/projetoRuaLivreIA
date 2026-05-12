@@ -10,7 +10,11 @@ from app.services.detection_service import analyze_frame
 from app.services.alert_service import criar_alerta
 from app.services.validators import validar_camera_existe
 from app.auth.dependencies import get_current_user
-from app.services.altitude_service import get_altitude, classificar_risco_altimetrico, calcular_fator_risco_altimetrico
+from app.services.altitude_service import (
+    get_altitude_from_camera,
+    classificar_risco_altimetrico,
+    calcular_fator_risco_altimetrico,
+)
 from app.services.ipp_service import calcular_ipp, calcular_ipp_todas_cameras
 from app.services.paraconsistent import MonitorAlagamentoParaconsistente
 
@@ -30,6 +34,7 @@ async def analyze_camera_frame(
     start = time.time()
     camera = validar_camera_existe(db, camera_id)
 
+    # 1. Rodar IA
     try:
         resultado = await analyze_frame(image)
     except Exception as e:
@@ -43,6 +48,7 @@ async def analyze_camera_frame(
         db.commit()
         raise HTTPException(500, f"Erro ao processar imagem: {str(e)}")
 
+    # 2. Salvar deteccao
     deteccao = DeteccaoIA(
         camera_id=camera_id,
         confianca=resultado["confidence"],
@@ -51,6 +57,7 @@ async def analyze_camera_frame(
     db.add(deteccao)
     db.flush()
 
+    # 3. Registrar alagamento se detectado
     if resultado["nivel"] != "SEM_ALAGAMENTO":
         risco = db.query(NivelRisco).filter(
             NivelRisco.limite_min <= resultado["coverage_percent"],
@@ -71,6 +78,7 @@ async def analyze_camera_frame(
         db.flush()
         criar_alerta(db, alagamento.id, resultado["nivel"])
 
+    # 4. Log de processamento
     log = LogIA(
         camera_id=camera_id,
         tempo_processamento=resultado["tempo_processamento_ms"],
@@ -80,13 +88,13 @@ async def analyze_camera_frame(
     db.add(log)
     db.commit()
 
-    # Dados altimetricos
-    altitude = get_altitude(camera_id)
-    risco_altimetrico = classificar_risco_altimetrico(altitude)
-    fator_risco = calcular_fator_risco_altimetrico(altitude)
+    # 5. Dados altimetricos — lê do banco primeiro, fallback para dicionário
+    altitude       = get_altitude_from_camera(camera)
+    risco_alt      = classificar_risco_altimetrico(altitude)
+    fator_risco    = calcular_fator_risco_altimetrico(altitude)
     score_ajustado = resultado["coverage_percent"] * fator_risco
 
-    # Historico dos ultimos 30 dias para analise paraconsistente
+    # 6. Historico para analise paraconsistente
     trinta_dias = datetime.utcnow() - timedelta(days=30)
     total_ocorrencias = (
         db.query(Alagamento)
@@ -97,7 +105,7 @@ async def analyze_camera_frame(
         .count()
     )
 
-    # Analise paraconsistente
+    # 7. Analise paraconsistente
     analise_lpa = monitor_lpa.analisar_ponto(
         coverage_percent=resultado["coverage_percent"],
         confidence=resultado["confidence"],
@@ -105,37 +113,43 @@ async def analyze_camera_frame(
         dias_historico=30,
     )
 
-    # IPP ajustado pelo grau de certeza da LPA2v
-    ipp_base = calcular_ipp(db, camera_id, dias=30)
-    ipp_ajustado = ipp_base["ipp"] * (1 + analise_lpa["grau_certeza"])
+    # 8. IPP ajustado pelo grau de certeza da LPA2v
+    ipp_data  = calcular_ipp(db, camera_id, dias=30)
+    ipp_aj    = ipp_data["ipp"] * (1 + analise_lpa["grau_certeza"])
 
     return {
-        "camera_id": camera_id,
-        "coverage_percent": resultado["coverage_percent"],
-        "confidence": resultado["confidence"],
-        "regions_detected": resultado["regions_detected"],
-        "nivel": resultado["nivel"],
-        "cor": resultado["cor"],
-        "tempo_processamento_ms": resultado["tempo_processamento_ms"],
+        "camera_id":               camera_id,
+        "coverage_percent":        resultado["coverage_percent"],
+        "confidence":              resultado["confidence"],
+        "regions_detected":        resultado["regions_detected"],
+        "nivel":                   resultado["nivel"],
+        "cor":                     resultado["cor"],
+        "tempo_processamento_ms":  resultado["tempo_processamento_ms"],
+        "analise_paraconsistente": analise_lpa,
         "altitude": {
-            "metros": altitude,
-            "fator_risco": fator_risco,
-            "classificacao": risco_altimetrico["nivel"],
-            "descricao": risco_altimetrico["descricao"],
+            "metros":        altitude,
+            "fator_risco":   fator_risco,
+            "classificacao": risco_alt["nivel"],
+            "descricao":     risco_alt["descricao"],
         },
         "score_ajustado": round(score_ajustado, 2),
-        "analise_paraconsistente": analise_lpa,
         "ipp": {
-            "base": ipp_base["ipp"],
-            "ajustado": round(ipp_ajustado, 4),
-            "classificacao": ipp_base["classificacao"],
+            "base":          ipp_data["ipp"],
+            "ajustado":      round(ipp_aj, 4),
+            "classificacao": ipp_data["classificacao"],
         },
     }
 
 
 @router.get("/alagamentos", response_model=list[AlagamentoResponse])
 def listar_alagamentos_ativos(db: Session = Depends(get_db), user=Depends(get_current_user)):
-    return db.query(Alagamento).filter_by(status="ativo").order_by(Alagamento.data_hora.desc()).limit(50).all()
+    return (
+        db.query(Alagamento)
+        .filter_by(status="ativo")
+        .order_by(Alagamento.data_hora.desc())
+        .limit(50)
+        .all()
+    )
 
 
 @router.get("/alagamentos/{alagamento_id}", response_model=AlagamentoResponse)
@@ -189,13 +203,9 @@ def analise_paraconsistente_camera(
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """
-    Retorna a analise paraconsistente da ultima deteccao da camera.
-    Util para auditoria e analise historica da decisao.
-    """
+    """Retorna a analise paraconsistente da ultima deteccao da camera."""
     validar_camera_existe(db, camera_id)
 
-    # Buscar ultima deteccao
     ultima = (
         db.query(DeteccaoIA)
         .filter_by(camera_id=camera_id)
@@ -206,7 +216,6 @@ def analise_paraconsistente_camera(
     if not ultima:
         raise HTTPException(404, "Nenhuma deteccao encontrada para esta camera")
 
-    # Historico
     desde = datetime.utcnow() - timedelta(days=dias)
     total_ocorrencias = (
         db.query(Alagamento)
@@ -217,7 +226,6 @@ def analise_paraconsistente_camera(
         .count()
     )
 
-    # Analise
     analise = monitor_lpa.analisar_ponto(
         coverage_percent=ultima.nivel_agua_estimado or 0,
         confidence=ultima.confianca or 0,
@@ -226,8 +234,8 @@ def analise_paraconsistente_camera(
     )
 
     return {
-        "camera_id": camera_id,
+        "camera_id":   camera_id,
         "deteccao_id": ultima.id,
-        "data_hora": str(ultima.data_hora),
-        "analise": analise,
+        "data_hora":   str(ultima.data_hora),
+        "analise":     analise,
     }

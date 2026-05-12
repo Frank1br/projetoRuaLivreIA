@@ -19,17 +19,24 @@ class Regiao(Base):
 class Camera(Base):
     __tablename__ = "camera"
 
-    id = Column(Integer, primary_key=True, index=True)
-    regiao_id = Column(Integer, ForeignKey("regiao.id"), nullable=False)
+    id            = Column(Integer, primary_key=True, index=True)
+    regiao_id     = Column(Integer, ForeignKey("regiao.id"), nullable=False)
     endereco_rtsp = Column(String(500), nullable=False)
-    localizacao = Column(String(200))
-    status = Column(String(20), default="ativo")
-    criado_em = Column(DateTime, server_default=func.now())
+    localizacao   = Column(String(200))
+    status        = Column(String(20), default="ativo")
+    criado_em     = Column(DateTime, server_default=func.now())
 
-    regiao = relationship("Regiao", back_populates="cameras")
+    # Novos campos geográficos
+    latitude   = Column(Float, nullable=True)
+    longitude  = Column(Float, nullable=True)
+    altitude_m = Column(Float, nullable=True)
+    bairro     = Column(String(100), nullable=True)
+    municipio  = Column(String(100), nullable=True)
+
+    regiao    = relationship("Regiao", back_populates="cameras")
     deteccoes = relationship("DeteccaoIA", back_populates="camera")
     alagamentos = relationship("Alagamento", back_populates="camera")
-    logs = relationship("LogIA", back_populates="camera")
+    logs      = relationship("LogIA", back_populates="camera")
 
 
 class DeteccaoIA(Base):

@@ -13,29 +13,28 @@ NPH-UNISANTA sobre elevacao do nivel do mar na Baixada Santista.
 ALTITUDES_CAMERAS = {
     1: {
         "altitude_m": 3.0,
-        "descricao": "Av. Nossa Senhora de Fatima - Zona Noroeste (teste)",
-        "bairro": "Zona Noroeste",
-        "municipio": "Santos",
-        "latitude": -23.9450,
-        "longitude": -46.3380,
+        "descricao":  "Câmera de teste - Santos",
+        "bairro":     "Zona Noroeste",
+        "municipio":  "Santos",
+        "latitude":   -23.9450,
+        "longitude":  -46.3380,
     },
-    # Exemplos de cameras em Praia Grande (atualizar com coordenadas reais):
-    # 2: {
-    #     "altitude_m": 2.0,
-    #     "descricao": "Av. Presidente Kennedy - Boqueirao",
-    #     "bairro": "Boqueirao",
-    #     "municipio": "Praia Grande",
-    #     "latitude": -24.0055,
-    #     "longitude": -46.4022,
-    # },
-    # 3: {
-    #     "altitude_m": 2.5,
-    #     "descricao": "Av. Castelo Branco - Ocian",
-    #     "bairro": "Ocian",
-    #     "municipio": "Praia Grande",
-    #     "latitude": -24.0192,
-    #     "longitude": -46.4389,
-    # },
+    2: {
+        "altitude_m": 2.0,
+        "descricao":  "Av. Presidente Kennedy - Boqueirao",
+        "bairro":     "Boqueirao",
+        "municipio":  "Praia Grande",
+        "latitude":   -24.0055,
+        "longitude":  -46.4022,
+    },
+    3: {
+        "altitude_m": 1.8,
+        "descricao":  "Av. Ayrton Senna - Guilhermina",
+        "bairro":     "Guilhermina",
+        "municipio":  "Praia Grande",
+        "latitude":   -24.0183,
+        "longitude":  -46.4201,
+    },
 }
 
 ALTITUDE_PADRAO = 5.0
@@ -119,3 +118,16 @@ def classificar_risco_altimetrico(altitude_m: float) -> dict:
             "cor": "cinza",
             "descricao": "Area de morro, risco minimo",
         }
+    
+def get_altitude_from_camera(camera) -> float:
+    """
+    Lê a altitude diretamente do objeto Camera do banco.
+    Se não tiver, cai para o dicionário ALTITUDES_CAMERAS.
+    Se não tiver no dicionário, usa o padrão.
+    """
+    if camera.altitude_m is not None:
+        return camera.altitude_m
+    dados = ALTITUDES_CAMERAS.get(camera.id)
+    if dados:
+        return dados["altitude_m"]
+    return ALTITUDE_PADRAO

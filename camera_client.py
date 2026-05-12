@@ -40,8 +40,8 @@ except ImportError:
 # ================================================================
 API_URL     = "http://localhost:8000"
 CAMERA_ID   = 1
-EMAIL       = "frankoliveiradev@gmail.com"
-SENHA       = "Teste@123"
+EMAIL       = "testecamera@gmail.com"
+SENHA       = "testeCamera"
 MODEL_PATH  = "ml_models/rualivreia_flood_v1.pt"
 CONFIDENCE  = 0.25
 # ================================================================
