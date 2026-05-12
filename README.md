@@ -125,27 +125,6 @@ Acesse:
 - **Documentação Swagger:** http://localhost:8000/docs
 - **Documentação ReDoc:** http://localhost:8000/redoc
 
-### 8. Rode o cliente de câmera (opcional)
-
-Em outro terminal, com o ambiente virtual ativado:
-
-```bash
-# Listar câmeras disponíveis
-python camera_client.py --check
-
-# Webcam
-python camera_client.py --camera 0
-
-# Câmera IP (RTSP)
-python camera_client.py --rtsp rtsp://192.168.1.10:554/stream
-
-# Analisar a cada 10 segundos
-python camera_client.py --camera 0 --fps 10
-```
-
-> **Importante:** antes de rodar o `camera_client.py`, edite as credenciais diretamente no topo do arquivo (variáveis `EMAIL`, `SENHA` e `CAMERA_ID`) com um usuário previamente cadastrado via `/auth/register`.
-
----
 
 ## 📚 Documentação da API
 
