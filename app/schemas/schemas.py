@@ -38,6 +38,10 @@ class AlagamentoResponse(BaseModel):
     confianca: float
     status: str
     data_hora: datetime
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    bairro: Optional[str] = None
+    municipio: Optional[str] = None
 
     class Config:
         from_attributes = True

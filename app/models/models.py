@@ -84,6 +84,22 @@ class Alagamento(Base):
     alertas = relationship("Alerta", back_populates="alagamento")
     historicos = relationship("HistoricoAlagamento", back_populates="alagamento")
 
+    @property
+    def latitude(self) -> float | None:
+        return self.camera.latitude if self.camera else None
+
+    @property
+    def longitude(self) -> float | None:
+        return self.camera.longitude if self.camera else None
+
+    @property
+    def bairro(self) -> str | None:
+        return self.camera.bairro if self.camera else None
+
+    @property
+    def municipio(self) -> str | None:
+        return self.camera.municipio if self.camera else None
+
 
 class Alerta(Base):
     __tablename__ = "alerta"

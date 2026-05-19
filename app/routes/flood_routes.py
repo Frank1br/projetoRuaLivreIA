@@ -2,7 +2,7 @@ import time
 import logging
 from datetime import datetime, timedelta
 from fastapi import APIRouter, UploadFile, File, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from app.database import get_db
 from app.models import Camera, DeteccaoIA, Alagamento, NivelRisco, LogIA
 from app.schemas import AlagamentoResponse
@@ -145,6 +145,7 @@ async def analyze_camera_frame(
 def listar_alagamentos_ativos(db: Session = Depends(get_db), user=Depends(get_current_user)):
     return (
         db.query(Alagamento)
+        .options(joinedload(Alagamento.camera))
         .filter_by(status="ativo")
         .order_by(Alagamento.data_hora.desc())
         .limit(50)
@@ -154,7 +155,7 @@ def listar_alagamentos_ativos(db: Session = Depends(get_db), user=Depends(get_cu
 
 @router.get("/alagamentos/{alagamento_id}", response_model=AlagamentoResponse)
 def detalhe_alagamento(alagamento_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    alagamento = db.query(Alagamento).filter_by(id=alagamento_id).first()
+    alagamento = db.query(Alagamento).options(joinedload(Alagamento.camera)).filter_by(id=alagamento_id).first()
     if not alagamento:
         raise HTTPException(404, "Alagamento nao encontrado")
     return alagamento
