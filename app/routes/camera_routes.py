@@ -6,6 +6,7 @@ from app.schemas import CameraCreate, CameraResponse
 from app.auth.dependencies import get_current_user, require_admin
 from app.services.altitude_service import (
     buscar_altitude_api,
+    get_altitude_com_cache,
     classificar_risco_altimetrico,
     is_within_praia_grande,
 )
@@ -199,13 +200,12 @@ def altitude_camera(
     user=Depends(get_current_user),
 ):
     """Retorna os dados altimetricos e de risco de uma camera."""
-    from app.services.altitude_service import get_altitude_from_camera
     camera = db.query(Camera).filter_by(id=camera_id).first()
     if not camera:
         raise HTTPException(404, "Camera nao encontrada")
 
     settings = get_settings()
-    altitude = get_altitude_from_camera(camera, google_api_key=settings.google_elevation_api_key)
+    altitude = get_altitude_com_cache(db, camera, google_api_key=settings.google_elevation_api_key)
     risco = classificar_risco_altimetrico(altitude)
 
     dentro_pg = None

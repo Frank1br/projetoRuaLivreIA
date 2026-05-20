@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 from app.models import Alagamento, Camera
 from app.services.altitude_service import (
-    get_altitude_from_camera,
+    get_altitude_com_cache,
     calcular_fator_risco_altimetrico,
     ALTITUDE_PADRAO,
 )
@@ -74,7 +74,7 @@ def calcular_ipp(db: Session, camera_id: int, dias: int = 30) -> dict:
     garantindo uso das cotas reais cadastradas.
     """
     camera = db.query(Camera).filter_by(id=camera_id).first()
-    altitude = get_altitude_from_camera(camera)
+    altitude = get_altitude_com_cache(db, camera)
     frequencia = calcular_frequencia_historica(db, camera_id, dias)
     cobertura = calcular_cobertura_media(db, camera_id, dias)
     fator_risco = calcular_fator_risco_altimetrico(altitude)

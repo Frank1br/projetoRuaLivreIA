@@ -16,6 +16,7 @@ Hierarquia de busca de altitude (da mais para a menos confiavel):
 
 import logging
 import requests
+from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +196,45 @@ def get_altitude_from_camera(camera, google_api_key: str | None = None) -> float
     if camera.latitude is not None and camera.longitude is not None:
         altitude_api = buscar_altitude_api(camera.latitude, camera.longitude, google_api_key)
         if altitude_api is not None:
+            return altitude_api
+
+    altitude_bairro = estimar_altitude_por_bairro(camera.bairro)
+    if altitude_bairro is not None:
+        return altitude_bairro
+
+    dados_legado = ALTITUDES_CAMERAS.get(camera.id)
+    if dados_legado:
+        return dados_legado["altitude_m"]
+
+    return ALTITUDE_PADRAO
+
+
+def get_altitude_com_cache(
+    db: Session,
+    camera,
+    google_api_key: str | None = None,
+) -> float:
+    """
+    Igual a get_altitude_from_camera, mas persiste no banco o resultado
+    obtido via API externa. Na proxima chamada o valor ja estara em
+    camera.altitude_m e a API nao sera consultada novamente.
+
+    Apenas resultados de API sao cacheados. Estimativas por bairro e
+    o valor padrao nao sao persistidos, permitindo nova tentativa futura.
+    """
+    if camera is None:
+        return ALTITUDE_PADRAO
+
+    if camera.altitude_m is not None:
+        return camera.altitude_m
+
+    if camera.latitude is not None and camera.longitude is not None:
+        altitude_api = buscar_altitude_api(camera.latitude, camera.longitude, google_api_key)
+        if altitude_api is not None:
+            camera.altitude_m = altitude_api
+            db.add(camera)
+            db.commit()
+            logger.info(f"Altitude cacheada para camera {camera.id}: {altitude_api}m")
             return altitude_api
 
     altitude_bairro = estimar_altitude_por_bairro(camera.bairro)

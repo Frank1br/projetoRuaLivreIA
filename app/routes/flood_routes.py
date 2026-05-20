@@ -12,7 +12,7 @@ from app.services.validators import validar_camera_existe
 from app.auth.dependencies import get_current_user
 from app.config import get_settings
 from app.services.altitude_service import (
-    get_altitude_from_camera,
+    get_altitude_com_cache,
     classificar_risco_altimetrico,
     calcular_fator_risco_altimetrico,
 )
@@ -89,9 +89,9 @@ async def analyze_camera_frame(
     db.add(log)
     db.commit()
 
-    # 5. Dados altimetricos — lê do banco primeiro, fallback para API/bairro/legado
+    # 5. Altitude com cache — persiste no banco se vier da API externa
     settings       = get_settings()
-    altitude       = get_altitude_from_camera(camera, google_api_key=settings.google_elevation_api_key)
+    altitude       = get_altitude_com_cache(db, camera, google_api_key=settings.google_elevation_api_key)
     risco_alt      = classificar_risco_altimetrico(altitude)
     fator_risco    = calcular_fator_risco_altimetrico(altitude)
     score_ajustado = resultado["coverage_percent"] * fator_risco

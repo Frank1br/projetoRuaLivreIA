@@ -103,7 +103,10 @@ class UsuarioCreate(BaseModel):
     nome: str = Field(min_length=2, max_length=100)
     email: str
     senha: str = Field(min_length=6)
-    nivel_acesso: str = "usuario"
+
+
+class PromocaoUsuario(BaseModel):
+    nivel_acesso: str = Field(pattern="^(usuario|admin)$")
 
 
 class UsuarioResponse(BaseModel):
