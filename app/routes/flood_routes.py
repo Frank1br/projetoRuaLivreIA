@@ -9,7 +9,7 @@ from app.schemas import AlagamentoResponse
 from app.services.detection_service import analyze_frame
 from app.services.alert_service import criar_alerta
 from app.services.validators import validar_camera_existe
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import get_current_user, require_admin
 from app.config import get_settings
 from app.services.altitude_service import (
     get_altitude_com_cache,
@@ -31,6 +31,7 @@ async def analyze_camera_frame(
     camera_id: int,
     image: UploadFile = File(...),
     db: Session = Depends(get_db),
+    user=Depends(require_admin),
 ):
     start = time.time()
     camera = validar_camera_existe(db, camera_id)
