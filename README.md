@@ -7,6 +7,11 @@
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![YOLOv11](https://img.shields.io/badge/YOLOv11-Segmentation-00A3E0)](https://docs.ultralytics.com/)
 
+| Componente | Repositório | Tag atual |
+|---|---|---|
+| API + IA   | [Frank1br/projetoRuaLivreIA](https://github.com/Frank1br/projetoRuaLivreIA)         | `v1.1.0` |
+| App mobile | [Frank1br/projetoRuaLivreMobile](https://github.com/Frank1br/projetoRuaLivreMobile) | `v1.0.0` |
+
 ---
 
 ## Sobre o projeto
@@ -18,6 +23,31 @@ O **RuaLivreIA** é um sistema desenvolvido na FATEC Praia Grande como Trabalho 
 3. **Lógica Paraconsistente Anotada LPA2v** — camada de decisão que pondera evidências contraditórias e insuficientes antes de emitir alertas
 
 O resultado de cada análise inclui o nível de alagamento, o score ajustado pela altitude, a análise paraconsistente e o Índice de Periculosidade por Ponto (IPP).
+
+---
+
+## O que foi entregue na v1.1.0
+
+### Segurança
+
+| Item | Antes | Depois |
+|---|---|---|
+| CORS | `allow_origins=["*"]` com `allow_credentials=True` | Lista estrita, `allow_credentials=False` |
+| `/auth/login` | Sem proteção contra brute-force | Rate limit **5/min por IP** (slowapi) |
+| `/auth/register` | Sem proteção | Rate limit **10/min por IP** |
+| `/flood/analyze/{camera_id}` | **Anônimo** (qualquer um podia subir frame) | Exige token de admin |
+| Validação de email | `str` genérico (aceitava "Frank") | `EmailStr` (Pydantic) — rejeita malformado no schema |
+
+### Endpoints novos / expandidos
+
+- **`/dashboard/stats`** ganhou `total_bairros_monitorados` (COUNT DISTINCT de bairros nas câmeras) — base da métrica de cobertura urbana exibida no app mobile.
+- **`/flood/alagamentos`** agora retorna `latitude`, `longitude`, `bairro`, `municipio` (puxados da câmera associada via `joinedload`). Antes, o app não tinha como plotar alagamentos no mapa.
+- **`AlagamentoResponse`** ganhou os 4 campos opcionais acima.
+
+### Infraestrutura
+
+- `app/limiter.py` separado para evitar import circular.
+- `requirements.txt`: adicionados `slowapi` e `email-validator`.
 
 ---
 
@@ -130,7 +160,16 @@ A API usa **JWT Bearer Token**. Todos os endpoints (exceto `/auth/register` e `/
 Authorization: Bearer <token>
 ```
 
-Endpoints de escrita em câmeras exigem `nivel_acesso: "admin"`. Endpoints de leitura aceitam qualquer usuário autenticado.
+Endpoints de escrita em câmeras e o `/flood/analyze` exigem `nivel_acesso: "admin"`. Endpoints de leitura aceitam qualquer usuário autenticado.
+
+**Rate limit (slowapi, por IP):**
+
+| Endpoint | Limite |
+|---|---|
+| `POST /auth/login` | 5 / minuto |
+| `POST /auth/register` | 10 / minuto |
+
+O email é validado por `EmailStr` (Pydantic) — emails malformados são rejeitados no schema antes de chegar ao banco.
 
 ### Fluxo
 
@@ -226,9 +265,9 @@ Sincronização em lote: busca e persiste altitude de todas as câmeras que têm
 
 Base: `/flood`
 
-### `POST /flood/analyze/{camera_id}`
+### `POST /flood/analyze/{camera_id}` · 🔒 admin
 
-Endpoint principal do sistema. Recebe um frame de imagem (`multipart/form-data`), executa o pipeline completo e retorna a análise consolidada.
+Endpoint principal do sistema. Recebe um frame de imagem (`multipart/form-data`), executa o pipeline completo e retorna a análise consolidada. **Requer `nivel_acesso: "admin"`** — destinado a clientes de câmera autenticados, não a usuários finais.
 
 **Pipeline interno:**
 
@@ -278,7 +317,27 @@ Endpoint principal do sistema. Recebe um frame de imagem (`multipart/form-data`)
 ```
 
 ### `GET /flood/alagamentos`
-Lista os 50 alagamentos ativos mais recentes com coordenadas geográficas.
+Lista os 50 alagamentos ativos mais recentes com coordenadas geográficas vindas da câmera associada (`joinedload`).
+
+```json
+[
+  {
+    "id": 14,
+    "camera_id": 2,
+    "regiao_id": 1,
+    "nivel_agua": 34.5,
+    "confianca": 0.812,
+    "status": "ativo",
+    "data_hora": "2026-05-19T14:30:00",
+    "latitude": -24.0055,
+    "longitude": -46.4022,
+    "bairro": "Boqueirao",
+    "municipio": "Praia Grande"
+  }
+]
+```
+
+Os 4 campos geográficos podem vir `null` se a câmera associada não tiver lat/lon/bairro/município cadastrados.
 
 ### `GET /flood/alagamentos/{alagamento_id}`
 Detalhe de um alagamento.
@@ -325,12 +384,15 @@ Estatísticas gerais em tempo real.
   "total_alagamentos_ativos": 3,
   "total_cameras_ativas": 8,
   "total_alertas_hoje": 2,
+  "total_bairros_monitorados": 6,
   "alagamentos_por_regiao": [
     { "regiao": "Boqueirao", "total": 2 },
     { "regiao": "Guilhermina", "total": 1 }
   ]
 }
 ```
+
+`total_bairros_monitorados` é `COUNT DISTINCT(Camera.bairro)` ignorando nulos e vazios — usado pelo app mobile como denominador da métrica de cobertura urbana ("X de Y bairros com alagamento ativo").
 
 ### `GET /dashboard/historico?dias=30`
 Série histórica diária de alagamentos com média de cobertura de água. `dias` aceita 1–365.
@@ -549,7 +611,16 @@ projetoRuaLivreIA/
 | Perfil | Acesso |
 |---|---|
 | `usuario` | Leitura de alagamentos, câmeras, dashboard e análise paraconsistente |
-| `admin` | Tudo acima + criar câmera, atualizar status/localização, sincronizar altitudes |
+| `admin` | Tudo acima + criar câmera, atualizar status/localização, sincronizar altitudes, `/flood/analyze` |
+
+---
+
+## Tags / Releases
+
+- API · `v1.1.0` → https://github.com/Frank1br/projetoRuaLivreIA/releases/tag/v1.1.0
+- Mobile · `v1.0.0` → https://github.com/Frank1br/projetoRuaLivreMobile/releases/tag/v1.0.0
+
+A `v1.0.0` da API permanece preservada como snapshot da versão anterior (pré-hardening). Veja a seção [O que foi entregue na v1.1.0](#o-que-foi-entregue-na-v110) para o delta.
 
 ---
 
