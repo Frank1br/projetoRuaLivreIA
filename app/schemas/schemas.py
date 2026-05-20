@@ -131,3 +131,20 @@ class LoginRequest(BaseModel):
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+# ==================== ALAGAMENTO REPORTADO ====================
+
+class AlagamentoReportadoResponse(BaseModel):
+    id: int
+    usuario_id: int
+    latitude: float
+    longitude: float
+    descricao: Optional[str] = None
+    foto_url: str
+    criado_em: datetime
+    expira_em: datetime
+    status: str
+
+    class Config:
+        from_attributes = True

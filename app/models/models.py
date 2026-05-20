@@ -149,3 +149,24 @@ class Usuario(Base):
     nivel_acesso = Column(String(20), default="usuario")
     status = Column(String(20), default="ativo")
     criado_em = Column(DateTime, server_default=func.now())
+
+
+class AlagamentoReportado(Base):
+    """Alagamento reportado por um usuário comum via foto.
+    Diferente de Alagamento (que vem da câmera + IA), tem ciclo de vida
+    curto (24h) e severidade não estimada — só serve para alertar a
+    comunidade sobre pontos sem câmera fixa próxima."""
+
+    __tablename__ = "alagamento_reportado"
+
+    id          = Column(Integer, primary_key=True, index=True)
+    usuario_id  = Column(Integer, ForeignKey("usuario.id"), nullable=False)
+    latitude    = Column(Float, nullable=False)
+    longitude   = Column(Float, nullable=False)
+    descricao   = Column(Text, nullable=True)
+    foto_path   = Column(String(300), nullable=False)
+    criado_em   = Column(DateTime, server_default=func.now(), nullable=False)
+    expira_em   = Column(DateTime, nullable=False, index=True)
+    status      = Column(String(20), default="ativo")   # ativo | expirado | rejeitado
+
+    usuario = relationship("Usuario")

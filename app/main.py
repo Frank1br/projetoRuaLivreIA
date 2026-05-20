@@ -1,5 +1,8 @@
+from pathlib import Path
+
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy.orm import Session
@@ -7,7 +10,7 @@ from sqlalchemy import text
 from app.config import get_settings
 from app.database import get_db
 from app.limiter import limiter
-from app.routes import auth_routes, flood_routes, camera_routes, dashboard_routes
+from app.routes import auth_routes, flood_routes, camera_routes, dashboard_routes, report_routes
 
 settings = get_settings()
 
@@ -34,6 +37,11 @@ app.include_router(auth_routes.router)
 app.include_router(flood_routes.router)
 app.include_router(camera_routes.router)
 app.include_router(dashboard_routes.router)
+app.include_router(report_routes.router)
+
+# Fotos dos reports de usuário. Diretório criado em report_routes.py.
+Path("static/reports").mkdir(parents=True, exist_ok=True)
+app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
 @app.get("/", tags=["Health"])

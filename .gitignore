@@ -8,3 +8,4 @@ venv/
 runs/
 *.tmp
 .DS_Store
+static/reports/
