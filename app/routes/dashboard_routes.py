@@ -18,6 +18,13 @@ def get_stats(db: Session = Depends(get_db), user=Depends(get_current_user)):
     total_cameras = db.query(Camera).filter_by(status="ativo").count()
     total_alertas = db.query(Alerta).filter(Alerta.data_envio >= hoje).count()
 
+    # Bairros distintos monitorados — base para a métrica de cobertura na Home do app.
+    total_bairros = (
+        db.query(func.count(func.distinct(Camera.bairro)))
+        .filter(Camera.bairro.isnot(None), Camera.bairro != "")
+        .scalar()
+    ) or 0
+
     alagamentos_regiao = (
         db.query(Regiao.nome, func.count(Alagamento.id).label("total"))
         .join(Alagamento, Alagamento.regiao_id == Regiao.id)
@@ -30,6 +37,7 @@ def get_stats(db: Session = Depends(get_db), user=Depends(get_current_user)):
         total_alagamentos_ativos=total_alagamentos,
         total_cameras_ativas=total_cameras,
         total_alertas_hoje=total_alertas,
+        total_bairros_monitorados=total_bairros,
         alagamentos_por_regiao=[{"regiao": nome, "total": total} for nome, total in alagamentos_regiao],
     )
 

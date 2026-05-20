@@ -94,6 +94,7 @@ class DashboardStats(BaseModel):
     total_alagamentos_ativos: int
     total_cameras_ativas: int
     total_alertas_hoje: int
+    total_bairros_monitorados: int
     alagamentos_por_regiao: list[dict]
 
 
