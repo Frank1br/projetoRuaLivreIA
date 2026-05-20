@@ -1,5 +1,6 @@
 from pydantic_settings import BaseSettings
 from functools import lru_cache
+from typing import Optional
 
 
 class Settings(BaseSettings):
@@ -11,6 +12,7 @@ class Settings(BaseSettings):
     confidence_threshold: float
     app_name: str
     debug: bool
+    google_elevation_api_key: Optional[str] = None
 
     class Config:
         env_file = ".env"
