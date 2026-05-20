@@ -1,9 +1,12 @@
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from app.config import get_settings
 from app.database import get_db
+from app.limiter import limiter
 from app.routes import auth_routes, flood_routes, camera_routes, dashboard_routes
 
 settings = get_settings()
@@ -14,10 +17,15 @@ app = FastAPI(
     version="1.0.0",
 )
 
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+# CORS: o app mobile não usa CORS (só navegadores). Lista estrita para dashboards web futuros.
+# Com credentials=False, podemos manter desenvolvimento permissivo sem brecha de credenciais.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://localhost:5173", "*"],
-    allow_credentials=True,
+    allow_origins=["http://localhost:3000", "http://localhost:5173"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

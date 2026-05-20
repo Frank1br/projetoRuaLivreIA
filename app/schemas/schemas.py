@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 from datetime import datetime
 from typing import Optional
 
@@ -101,7 +101,7 @@ class DashboardStats(BaseModel):
 
 class UsuarioCreate(BaseModel):
     nome: str = Field(min_length=2, max_length=100)
-    email: str
+    email: EmailStr
     senha: str = Field(min_length=6)
 
 
@@ -123,7 +123,7 @@ class UsuarioResponse(BaseModel):
 # ==================== AUTH ====================
 
 class LoginRequest(BaseModel):
-    email: str
+    email: EmailStr
     senha: str
 
 

@@ -1,16 +1,18 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Usuario
 from app.schemas import UsuarioCreate, UsuarioResponse, LoginRequest, TokenResponse, PromocaoUsuario
 from app.auth.jwt_handler import hash_password, verify_password, create_access_token
 from app.auth.dependencies import get_current_user, require_admin
+from app.limiter import limiter
 
 router = APIRouter(prefix="/auth", tags=["Autenticacao"])
 
 
 @router.post("/register", response_model=UsuarioResponse, status_code=201)
-def register(dados: UsuarioCreate, db: Session = Depends(get_db)):
+@limiter.limit("10/minute")
+def register(request: Request, dados: UsuarioCreate, db: Session = Depends(get_db)):
     existente = db.query(Usuario).filter_by(email=dados.email).first()
     if existente:
         raise HTTPException(400, "Email ja cadastrado")
@@ -28,7 +30,8 @@ def register(dados: UsuarioCreate, db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(dados: LoginRequest, db: Session = Depends(get_db)):
+@limiter.limit("5/minute")
+def login(request: Request, dados: LoginRequest, db: Session = Depends(get_db)):
     usuario = db.query(Usuario).filter_by(email=dados.email).first()
 
     if not usuario or not verify_password(dados.senha, usuario.senha_hash):
