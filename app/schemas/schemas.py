@@ -116,6 +116,7 @@ class UsuarioResponse(BaseModel):
     email: str
     nivel_acesso: str
     status: str
+    avatar_url: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -131,6 +132,32 @@ class LoginRequest(BaseModel):
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr
+    codigo: str = Field(min_length=6, max_length=6)
+    nova_senha: str = Field(min_length=6)
+
+
+class ChangePasswordRequest(BaseModel):
+    senha_atual: str
+    nova_senha: str = Field(min_length=6)
+
+
+class UpdatePerfilRequest(BaseModel):
+    nome: Optional[str] = Field(default=None, min_length=2, max_length=100)
+    avatar_url: Optional[str] = Field(default=None, max_length=400)
+
+
+class AvatarPadrao(BaseModel):
+    id: str
+    nome: str
+    url: str
 
 
 # ==================== ALAGAMENTO REPORTADO ====================

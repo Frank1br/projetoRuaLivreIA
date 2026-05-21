@@ -10,7 +10,7 @@ from sqlalchemy import text
 from app.config import get_settings
 from app.database import get_db
 from app.limiter import limiter
-from app.routes import auth_routes, flood_routes, camera_routes, dashboard_routes, report_routes
+from app.routes import auth_routes, flood_routes, camera_routes, dashboard_routes, report_routes, profile_routes
 
 settings = get_settings()
 
@@ -38,6 +38,7 @@ app.include_router(flood_routes.router)
 app.include_router(camera_routes.router)
 app.include_router(dashboard_routes.router)
 app.include_router(report_routes.router)
+app.include_router(profile_routes.router)
 
 # Fotos dos reports de usuário. Diretório criado em report_routes.py.
 Path("static/reports").mkdir(parents=True, exist_ok=True)

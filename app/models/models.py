@@ -148,7 +148,24 @@ class Usuario(Base):
     senha_hash = Column(String(200), nullable=False)
     nivel_acesso = Column(String(20), default="usuario")
     status = Column(String(20), default="ativo")
+    avatar_url = Column(String(400), nullable=True)
     criado_em = Column(DateTime, server_default=func.now())
+
+
+class PasswordResetToken(Base):
+    """Código numérico de 6 dígitos enviado por email pra resetar senha.
+    TTL de 1h, uso único."""
+
+    __tablename__ = "password_reset_token"
+
+    id          = Column(Integer, primary_key=True, index=True)
+    usuario_id  = Column(Integer, ForeignKey("usuario.id"), nullable=False, index=True)
+    codigo      = Column(String(10), nullable=False, index=True)
+    criado_em   = Column(DateTime, server_default=func.now(), nullable=False)
+    expira_em   = Column(DateTime, nullable=False)
+    usado_em    = Column(DateTime, nullable=True)
+
+    usuario = relationship("Usuario")
 
 
 class AlagamentoReportado(Base):

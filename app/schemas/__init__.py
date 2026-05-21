@@ -4,4 +4,6 @@ from app.schemas.schemas import (
     DashboardStats, UsuarioCreate, UsuarioResponse, PromocaoUsuario,
     LoginRequest, TokenResponse,
     AlagamentoReportadoResponse,
+    ForgotPasswordRequest, ResetPasswordRequest,
+    ChangePasswordRequest, UpdatePerfilRequest, AvatarPadrao,
 )
