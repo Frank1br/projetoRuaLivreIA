@@ -136,6 +136,11 @@ def resetar_senha(
     if not token or token.expira_em < datetime.utcnow():
         raise HTTPException(400, "Código inválido ou expirado")
 
+    # A nova senha não pode ser igual à atual. Senhas são hash bcrypt —
+    # não dá para "ler" a antiga, mas dá para verificar se a nova bate.
+    if verify_password(dados.nova_senha, usuario.senha_hash):
+        raise HTTPException(400, "A nova senha não pode ser igual à senha atual")
+
     usuario.senha_hash = hash_password(dados.nova_senha)
     token.usado_em = datetime.utcnow()
     db.commit()

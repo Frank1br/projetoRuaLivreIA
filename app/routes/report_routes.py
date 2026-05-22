@@ -123,6 +123,31 @@ def listar_reports_ativos(
     return [_build_response(r, request) for r in reports]
 
 
+@router.get("/alagamentos/meus", response_model=list[AlagamentoReportadoResponse])
+def listar_meus_reports(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(get_current_user),
+):
+    """Lista os reports do próprio usuário, ativos e expirados. Reports
+    cujo TTL passou são devolvidos com status 'expirado'."""
+    agora = datetime.utcnow()
+    reports = (
+        db.query(AlagamentoReportado)
+        .filter(AlagamentoReportado.usuario_id == user.id)
+        .order_by(AlagamentoReportado.criado_em.desc())
+        .limit(100)
+        .all()
+    )
+    resultado = []
+    for r in reports:
+        item = _build_response(r, request)
+        if r.status == "ativo" and r.expira_em <= agora:
+            item["status"] = "expirado"
+        resultado.append(item)
+    return resultado
+
+
 @router.delete("/alagamentos/{report_id}", status_code=204)
 def remover_report(
     report_id: int,
