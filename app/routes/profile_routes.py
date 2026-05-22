@@ -14,13 +14,11 @@ from app.schemas import AvatarPadrao, UsuarioResponse
 
 router = APIRouter(tags=["Perfil"])
 
-# Avatares padrão servidos como SVG. Edite/adicione arquivos em static/avatars/
-# para mudar a galeria.
-_AVATARES_PADRAO = [
-    ("azul", "Indigo", "static/avatars/azul.svg"),
-    ("laranja", "Laranja", "static/avatars/laranja.svg"),
-    ("verde", "Verde", "static/avatars/verde.svg"),
-]
+# Galeria de avatares padrão: qualquer imagem solta em static/avatars/.
+# Para trocar/adicionar, basta colocar arquivos PNG/JPG nessa pasta —
+# nenhuma alteração de código é necessária.
+AVATAR_DIR = Path("static/avatars")
+AVATAR_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 
 UPLOAD_DIR = Path("static/avatars/users")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -38,9 +36,19 @@ def listar_avatares_padrao(
     request: Request,
     user: Usuario = Depends(get_current_user),
 ):
+    """Lista os avatares padrão lendo a pasta static/avatars/.
+    A subpasta users/ (uploads) é ignorada por glob('*') + is_file()."""
+    arquivos = sorted(
+        p for p in AVATAR_DIR.glob("*")
+        if p.is_file() and p.suffix.lower() in AVATAR_EXTS
+    )
     return [
-        AvatarPadrao(id=aid, nome=nome, url=_abs_url(request, path))
-        for aid, nome, path in _AVATARES_PADRAO
+        AvatarPadrao(
+            id=p.stem,
+            nome=p.stem.replace("_", " ").capitalize(),
+            url=_abs_url(request, f"static/avatars/{p.name}"),
+        )
+        for p in arquivos
     ]
 
 
