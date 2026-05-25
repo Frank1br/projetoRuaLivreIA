@@ -10,3 +10,7 @@ runs/
 .DS_Store
 static/reports/
 static/avatars/users/
+/node_modules/
+package-lock.json
+package.json
+.gitignore
