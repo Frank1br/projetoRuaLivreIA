@@ -38,7 +38,7 @@ except ImportError:
 # ================================================================
 # CONFIGURACAO — edite antes de rodar
 # ================================================================
-API_URL     = "http://localhost:8000"
+API_URL     = "https://projetorualivreia.onrender.com"
 CAMERA_ID   = 1
 EMAIL       = "testecamera@gmail.com"
 SENHA       = "testeCamera"
