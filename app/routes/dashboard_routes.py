@@ -9,6 +9,14 @@ from app.auth.dependencies import get_current_user
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
+@router.get("/alagamento/media-por-regiao")
+def media_por_regiao(db: Session = Depends(get_db)):
+    resultado = db.query(
+        Regiao.nome,
+        func.avg(Alagamento.nivel_agua).label("media")
+    ).join(Alagamento).group_by(Regiao.nome).all()
+    
+    return [{"nome": r.nome, "media": round(r.media, 2)} for r in resultado]
 
 @router.get("/stats", response_model=DashboardStats)
 def get_stats(db: Session = Depends(get_db), user=Depends(get_current_user)):

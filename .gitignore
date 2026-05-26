@@ -10,3 +10,4 @@ runs/
 .DS_Store
 static/reports/
 static/avatars/users/
+ml_models/
