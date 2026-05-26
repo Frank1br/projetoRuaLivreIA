@@ -1,7 +1,6 @@
 __pycache__/
 *.pyc
 .env
-*.pt
 *.onnx
 .venv/
 venv/
@@ -10,4 +9,3 @@ runs/
 .DS_Store
 static/reports/
 static/avatars/users/
-ml_models/
