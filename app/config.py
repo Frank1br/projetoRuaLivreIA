@@ -21,6 +21,14 @@ class Settings(BaseSettings):
     debug: bool
     google_elevation_api_key: Optional[str] = None
 
+    # Câmeras públicas da Prefeitura de Praia Grande (snapshots JPEG via polling)
+    pg_cameras_api_url: str = "https://cameras.praiagrande.sp.gov.br/aovivo/api"
+    pg_snapshot_url_base: str = "https://cameras.praiagrande.sp.gov.br/aovivo/get-snapshot/slideshow/"
+
+    # Worker de ingestão (opt-in): roda o YOLO sobre os snapshots periodicamente
+    camera_ingest_enabled: bool = False
+    camera_poll_interval_seconds: int = 60
+
     class Config:
         env_file = ".env"
         # Ignora variáveis do .env que não são campos desta classe

@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from pathlib import Path
 
 from fastapi import FastAPI, Depends
@@ -12,6 +14,7 @@ from app.database import get_db
 from app.limiter import limiter
 from app.routes import auth_routes, flood_routes, camera_routes, dashboard_routes, report_routes, profile_routes
 
+logger = logging.getLogger(__name__)
 settings = get_settings()
 
 app = FastAPI(
@@ -46,6 +49,26 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
 @app.on_event("startup")
+def migrar_colunas_camera():
+    """Garante as colunas de fonte/identificação externa da câmera (adicionadas
+    para integrar as câmeras públicas de Praia Grande). Idempotente."""
+    from app.database import SessionLocal
+    db = SessionLocal()
+    try:
+        db.execute(text(
+            "ALTER TABLE camera "
+            "ADD COLUMN IF NOT EXISTS fonte_tipo VARCHAR(20) DEFAULT 'rtsp', "
+            "ADD COLUMN IF NOT EXISTS external_id VARCHAR(64), "
+            "ADD COLUMN IF NOT EXISTS external_name VARCHAR(200), "
+            "ADD COLUMN IF NOT EXISTS external_server VARCHAR(50), "
+            "ADD COLUMN IF NOT EXISTS detectavel BOOLEAN DEFAULT TRUE"
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+
+@app.on_event("startup")
 def migrar_avatar3_para_avatar1():
     """Avatar3.jpeg foi removido (era duplicata do Avatar1). Usuários que tinham
     escolhido Avatar3 são realocados para Avatar1 — mesma imagem, sem mudança visual."""
@@ -59,6 +82,27 @@ def migrar_avatar3_para_avatar1():
         db.commit()
     finally:
         db.close()
+
+
+@app.on_event("startup")
+async def iniciar_worker_ingestao():
+    """Inicia o worker de ingestao das cameras de Praia Grande, se habilitado."""
+    if not settings.camera_ingest_enabled:
+        logger.info("Worker de ingestao desabilitado (CAMERA_INGEST_ENABLED=false)")
+        return
+    from app.workers.camera_ingest import loop_ingestao
+    app.state.ingest_task = asyncio.create_task(loop_ingestao())
+
+
+@app.on_event("shutdown")
+async def parar_worker_ingestao():
+    task = getattr(app.state, "ingest_task", None)
+    if task:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 @app.get("/", tags=["Health"])

@@ -33,6 +33,16 @@ class Camera(Base):
     bairro     = Column(String(100), nullable=True)
     municipio  = Column(String(100), nullable=True)
 
+    # Fonte do frame. "rtsp"/"webcam" usam endereco_rtsp; "snapshot" usa
+    # external_name/external_server para o polling do portal de Praia Grande.
+    fonte_tipo      = Column(String(20), default="rtsp")
+    external_id     = Column(String(64), nullable=True, index=True)
+    external_name   = Column(String(200), nullable=True)
+    external_server = Column(String(50), nullable=True)
+    # Câmeras viradas para o mar (POSTE PRAIA) aparecem no mapa mas ficam fora
+    # da detecção de alagamento — o modelo leria o oceano como "água".
+    detectavel      = Column(Boolean, default=True)
+
     regiao    = relationship("Regiao", back_populates="cameras")
     deteccoes = relationship("DeteccaoIA", back_populates="camera")
     alagamentos = relationship("Alagamento", back_populates="camera")

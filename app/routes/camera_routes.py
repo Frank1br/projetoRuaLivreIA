@@ -1,7 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException
+import time
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import Camera
+from app.models import Camera, Regiao
 from app.schemas import CameraCreate, CameraResponse
 from app.auth.dependencies import get_current_user, require_admin
 from app.services.altitude_service import (
@@ -10,9 +12,18 @@ from app.services.altitude_service import (
     classificar_risco_altimetrico,
     is_within_praia_grande,
 )
+from app.services.praia_grande_client import listar_cameras_pg, capturar_snapshot
 from app.config import get_settings
+from app.limiter import limiter
 
 router = APIRouter(prefix="/cameras", tags=["Cameras"])
+
+# Cache curto dos snapshots: o proxy faz uma requisicao externa ao portal por
+# chamada, entao varios viewers do mapa abrindo a mesma camera colapsam num
+# unico fetch dentro da janela de TTL. Reduz amplificacao contra o portal e
+# carga no nosso threadpool.
+_SNAPSHOT_TTL = 15  # segundos
+_snapshot_cache: dict[int, tuple[float, bytes]] = {}
 
 
 @router.get("/", response_model=list[CameraResponse])
@@ -55,6 +66,105 @@ def criar_camera(dados: CameraCreate, db: Session = Depends(get_db), user=Depend
     db.commit()
     db.refresh(camera)
     return camera
+
+
+@router.post("/importar-praia-grande")
+@limiter.limit("5/hour")
+def importar_cameras_praia_grande(request: Request, db: Session = Depends(get_db), user=Depends(require_admin)):
+    """
+    Importa/atualiza as cameras publicas da Prefeitura de Praia Grande.
+    Faz upsert por external_id: cria as novas e atualiza lat/lng/descricao
+    das existentes. Cameras viradas para o mar entram com detectavel=False.
+    Requer admin.
+    """
+    try:
+        cameras_pg = listar_cameras_pg()
+    except Exception as e:
+        raise HTTPException(503, f"Nao foi possivel acessar o portal de Praia Grande: {e}")
+
+    if not cameras_pg:
+        raise HTTPException(503, "Portal de Praia Grande nao retornou cameras")
+
+    # Garante a regiao "Praia Grande"
+    regiao = db.query(Regiao).filter_by(nome="Praia Grande").first()
+    if not regiao:
+        regiao = Regiao(nome="Praia Grande", descricao="Cameras publicas da Prefeitura de Praia Grande")
+        db.add(regiao)
+        db.flush()
+
+    settings = get_settings()
+    criadas = atualizadas = 0
+
+    for cam in cameras_pg:
+        snapshot_url = settings.pg_snapshot_url_base + cam["name"]
+        existente = db.query(Camera).filter_by(external_id=cam["external_id"]).first()
+
+        if existente:
+            existente.latitude        = cam["latitude"]
+            existente.longitude       = cam["longitude"]
+            existente.localizacao     = cam["description"] or cam["name"]
+            existente.external_name   = cam["name"]
+            existente.external_server = cam["server"]
+            existente.endereco_rtsp   = snapshot_url
+            existente.detectavel      = cam["detectavel"]
+            atualizadas += 1
+        else:
+            db.add(Camera(
+                regiao_id=regiao.id,
+                endereco_rtsp=snapshot_url,
+                localizacao=cam["description"] or cam["name"],
+                latitude=cam["latitude"],
+                longitude=cam["longitude"],
+                municipio="Praia Grande",
+                fonte_tipo="snapshot",
+                external_id=cam["external_id"],
+                external_name=cam["name"],
+                external_server=cam["server"],
+                detectavel=cam["detectavel"],
+            ))
+            criadas += 1
+
+    db.commit()
+
+    return {
+        "total_no_portal": len(cameras_pg),
+        "criadas":         criadas,
+        "atualizadas":     atualizadas,
+        "detectaveis":     sum(1 for c in cameras_pg if c["detectavel"]),
+    }
+
+
+@router.get("/{camera_id}/snapshot")
+@limiter.limit("60/minute")
+def snapshot_camera(request: Request, camera_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """
+    Proxy do snapshot JPEG ao vivo de uma camera de Praia Grande.
+    Evita CORS no app e mantem a origem do portal oculta.
+
+    Protegido por rate-limit (proxy externo) e cache TTL curto: o snapshot
+    so e buscado no portal a cada _SNAPSHOT_TTL segundos por camera.
+    """
+    camera = db.query(Camera).filter_by(id=camera_id).first()
+    if not camera:
+        raise HTTPException(404, "Camera nao encontrada")
+    if camera.fonte_tipo != "snapshot" or not camera.external_name:
+        raise HTTPException(400, "Camera nao possui fonte de snapshot")
+
+    agora = time.monotonic()
+    cache = _snapshot_cache.get(camera_id)
+    if cache and (agora - cache[0]) < _SNAPSHOT_TTL:
+        imagem = cache[1]
+    else:
+        imagem = capturar_snapshot(camera.external_name, camera.external_server)
+        if imagem is None:
+            raise HTTPException(503, "Camera temporariamente indisponivel")
+        _snapshot_cache[camera_id] = (agora, imagem)
+
+    return Response(
+        content=imagem,
+        media_type="image/jpeg",
+        headers={"Cache-Control": f"private, max-age={_SNAPSHOT_TTL}"},
+    )
 
 
 @router.patch("/{camera_id}/status")

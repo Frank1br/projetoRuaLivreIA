@@ -4,26 +4,15 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, UploadFile, File, Depends, HTTPException
 from sqlalchemy.orm import Session, joinedload
 from app.database import get_db
-from app.models import Camera, DeteccaoIA, Alagamento, NivelRisco, LogIA
+from app.models import Camera, DeteccaoIA, Alagamento, LogIA
 from app.schemas import AlagamentoResponse
-from app.services.detection_service import analyze_frame
-from app.services.alert_service import criar_alerta
+from app.services.detection_service import analyze_frame, processar_deteccao, monitor_lpa
 from app.services.validators import validar_camera_existe
 from app.auth.dependencies import get_current_user, require_admin
-from app.config import get_settings
-from app.services.altitude_service import (
-    get_altitude_com_cache,
-    classificar_risco_altimetrico,
-    calcular_fator_risco_altimetrico,
-)
 from app.services.ipp_service import calcular_ipp, calcular_ipp_todas_cameras
-from app.services.paraconsistent import MonitorAlagamentoParaconsistente
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/flood", tags=["Deteccao de Alagamento"])
-
-# Instancia unica do monitor paraconsistente
-monitor_lpa = MonitorAlagamentoParaconsistente()
 
 
 @router.post("/analyze/{camera_id}")
@@ -36,7 +25,7 @@ async def analyze_camera_frame(
     start = time.time()
     camera = validar_camera_existe(db, camera_id)
 
-    # 1. Rodar IA
+    # Rodar IA
     try:
         resultado = await analyze_frame(image)
     except Exception as e:
@@ -50,98 +39,9 @@ async def analyze_camera_frame(
         db.commit()
         raise HTTPException(500, f"Erro ao processar imagem: {str(e)}")
 
-    # 2. Salvar deteccao
-    deteccao = DeteccaoIA(
-        camera_id=camera_id,
-        confianca=resultado["confidence"],
-        nivel_agua_estimado=resultado["coverage_percent"],
-    )
-    db.add(deteccao)
-    db.flush()
-
-    # 3. Registrar alagamento se detectado
-    if resultado["nivel"] != "SEM_ALAGAMENTO":
-        risco = db.query(NivelRisco).filter(
-            NivelRisco.limite_min <= resultado["coverage_percent"],
-            NivelRisco.limite_max >= resultado["coverage_percent"],
-        ).first()
-
-        alagamento = Alagamento(
-            camera_id=camera_id,
-            regiao_id=camera.regiao_id,
-            deteccao_id=deteccao.id,
-            risco_id=risco.id if risco else None,
-            nivel_agua=resultado["coverage_percent"],
-            confianca=resultado["confidence"],
-            localizacao=camera.localizacao,
-            status="ativo",
-        )
-        db.add(alagamento)
-        db.flush()
-        criar_alerta(db, alagamento.id, resultado["nivel"])
-
-    # 4. Log de processamento
-    log = LogIA(
-        camera_id=camera_id,
-        tempo_processamento=resultado["tempo_processamento_ms"],
-        erro=False,
-        descricao=f"Nivel: {resultado['nivel']}, Cobertura: {resultado['coverage_percent']}%"
-    )
-    db.add(log)
-    db.commit()
-
-    # 5. Altitude com cache — persiste no banco se vier da API externa
-    settings       = get_settings()
-    altitude       = get_altitude_com_cache(db, camera, google_api_key=settings.google_elevation_api_key)
-    risco_alt      = classificar_risco_altimetrico(altitude)
-    fator_risco    = calcular_fator_risco_altimetrico(altitude)
-    score_ajustado = resultado["coverage_percent"] * fator_risco
-
-    # 6. Historico para analise paraconsistente
-    trinta_dias = datetime.utcnow() - timedelta(days=30)
-    total_ocorrencias = (
-        db.query(Alagamento)
-        .filter(
-            Alagamento.camera_id == camera_id,
-            Alagamento.data_hora >= trinta_dias,
-        )
-        .count()
-    )
-
-    # 7. Analise paraconsistente
-    analise_lpa = monitor_lpa.analisar_ponto(
-        coverage_percent=resultado["coverage_percent"],
-        confidence=resultado["confidence"],
-        total_ocorrencias=total_ocorrencias,
-        dias_historico=30,
-    )
-
-    # 8. IPP ajustado pelo grau de certeza da LPA2v
-    ipp_data  = calcular_ipp(db, camera_id, dias=30)
-    ipp_aj    = ipp_data["ipp"] * (1 + analise_lpa["grau_certeza"])
-
-    return {
-        "camera_id":               camera_id,
-        "coverage_percent":        resultado["coverage_percent"],
-        "confidence":              resultado["confidence"],
-        "regions_detected":        resultado["regions_detected"],
-        "nivel":                   resultado["nivel"],
-        "cor":                     resultado["cor"],
-        "tempo_processamento_ms":  resultado["tempo_processamento_ms"],
-        "analise_paraconsistente": analise_lpa,
-        "altitude": {
-            "metros":        altitude,
-            "fator_risco":   fator_risco,
-            "classificacao": risco_alt["nivel"],
-            "descricao":     risco_alt["descricao"],
-        },
-        "score_ajustado": round(score_ajustado, 2),
-        "ipp": {
-            "base":          ipp_data["ipp"],
-            "ajustado":      round(ipp_aj, 4),
-            "classificacao": ipp_data["classificacao"],
-        },
-    }
+    # Persistir deteccao + derivar alagamento/risco/IPP/LPA2v (logica compartilhada
+    # com o worker de ingestao das cameras de Praia Grande).
+    return processar_deteccao(db, camera, resultado)
 
 
 @router.get("/alagamentos", response_model=list[AlagamentoResponse])

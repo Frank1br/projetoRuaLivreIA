@@ -84,6 +84,8 @@ class CameraResponse(BaseModel):
     altitude_m:    Optional[float]
     bairro:        Optional[str]
     municipio:     Optional[str]
+    fonte_tipo:    Optional[str] = None
+    detectavel:    Optional[bool] = None
 
     class Config:
         from_attributes = True
