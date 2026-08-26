@@ -45,20 +45,20 @@ Path("static/reports").mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
-@app.on_event("startup")
-def migrar_avatar3_para_avatar1():
-    """Avatar3.jpeg foi removido (era duplicata do Avatar1). Usuários que tinham
-    escolhido Avatar3 são realocados para Avatar1 — mesma imagem, sem mudança visual."""
-    from app.database import SessionLocal
-    db = SessionLocal()
-    try:
-        db.execute(text(
-            "UPDATE usuarios SET avatar_url = REPLACE(avatar_url, 'Avatar3.jpeg', 'Avatar1.jpeg') "
-            "WHERE avatar_url LIKE '%Avatar3.jpeg'"
-        ))
-        db.commit()
-    finally:
-        db.close()
+# @app.on_event("startup")
+# def migrar_avatar3_para_avatar1():
+#     """Avatar3.jpeg foi removido (era duplicata do Avatar1). Usuários que tinham
+#     escolhido Avatar3 são realocados para Avatar1 — mesma imagem, sem mudança visual."""
+#     from app.database import SessionLocal
+#     db = SessionLocal()
+#     try:
+#         db.execute(text(
+#             "UPDATE usuarios SET avatar_url = REPLACE(avatar_url, 'Avatar3.jpeg', 'Avatar1.jpeg') "
+#             "WHERE avatar_url LIKE '%Avatar3.jpeg'"
+#         ))
+#         db.commit()
+#     finally:
+#         db.close()
 
 
 @app.get("/", tags=["Health"])

@@ -22,7 +22,7 @@ from app.services.paraconsistent import MonitorAlagamentoParaconsistente
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/flood", tags=["Deteccao de Alagamento"])
 
-# Instancia unica do monitor paraconsistente
+# Instancia unica do monitor paraconsistente LPA2v
 monitor_lpa = MonitorAlagamentoParaconsistente()
 
 
@@ -36,7 +36,7 @@ async def analyze_camera_frame(
     start = time.time()
     camera = validar_camera_existe(db, camera_id)
 
-    # 1. Rodar IA
+    # 1. Rodar pipeline de IAs (YOLO e OpenCV)
     try:
         resultado = await analyze_frame(image)
     except Exception as e:
@@ -97,28 +97,17 @@ async def analyze_camera_frame(
     fator_risco    = calcular_fator_risco_altimetrico(altitude)
     score_ajustado = resultado["coverage_percent"] * fator_risco
 
-    # 6. Historico para analise paraconsistente
-    trinta_dias = datetime.utcnow() - timedelta(days=30)
-    total_ocorrencias = (
-        db.query(Alagamento)
-        .filter(
-            Alagamento.camera_id == camera_id,
-            Alagamento.data_hora >= trinta_dias,
-        )
-        .count()
-    )
-
-    # 7. Analise paraconsistente
+    # 6. Analise Paraconsistente LPA2v (IA vs Visao Classica)
+    # Extrai a evidencia favoravel (mu) e desfavoravel (lambda) e insere no NAP
     analise_lpa = monitor_lpa.analisar_ponto(
-        coverage_percent=resultado["coverage_percent"],
-        confidence=resultado["confidence"],
-        total_ocorrencias=total_ocorrencias,
-        dias_historico=30,
+        mu_yolo=resultado["mu_yolo"],
+        lambda_opencv=resultado["lambda_opencv"]
     )
 
-    # 8. IPP ajustado pelo grau de certeza da LPA2v
+    # 7. IPP ajustado pelo grau de Evidencia Real da LPA2v (mu_ER)
+    # mu_ER varia entre 0 e 1 e estabiliza o indice usando as duas IAs
     ipp_data  = calcular_ipp(db, camera_id, dias=30)
-    ipp_aj    = ipp_data["ipp"] * (1 + analise_lpa["grau_certeza"])
+    ipp_aj    = ipp_data["ipp"] * (1 + analise_lpa["evidencia_real_resultante"])
 
     return {
         "camera_id":               camera_id,
@@ -203,11 +192,12 @@ def get_ipp_ranking(
 @router.get("/paraconsistent/{camera_id}")
 def analise_paraconsistente_camera(
     camera_id: int,
-    dias: int = 30,
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """Retorna a analise paraconsistente da ultima deteccao da camera."""
+    """
+    Retorna a analise paraconsistente historica da ultima deteccao da camera.
+    """
     validar_camera_existe(db, camera_id)
 
     ultima = (
@@ -220,26 +210,21 @@ def analise_paraconsistente_camera(
     if not ultima:
         raise HTTPException(404, "Nenhuma deteccao encontrada para esta camera")
 
-    desde = datetime.utcnow() - timedelta(days=dias)
-    total_ocorrencias = (
-        db.query(Alagamento)
-        .filter(
-            Alagamento.camera_id == camera_id,
-            Alagamento.data_hora >= desde,
-        )
-        .count()
-    )
+    # NOTA PARA O ARTIGO: Como o histórico no banco de dados ainda não possui
+    # o lambda_opencv, usamos um valor paracompleto/indeterminado temporario (0.5)
+    # para a evidência desfavorável a fim de não quebrar a rota GET.
+    mu_historico = ultima.confianca or 0.0
+    lambda_historico = 0.5 
 
     analise = monitor_lpa.analisar_ponto(
-        coverage_percent=ultima.nivel_agua_estimado or 0,
-        confidence=ultima.confianca or 0,
-        total_ocorrencias=total_ocorrencias,
-        dias_historico=dias,
+        mu_yolo=mu_historico,
+        lambda_opencv=lambda_historico
     )
 
     return {
         "camera_id":   camera_id,
         "deteccao_id": ultima.id,
         "data_hora":   str(ultima.data_hora),
-        "analise":     analise,
+        "analise_historica": analise,
+        "nota": "O banco de dados precisa ser atualizado para salvar lambda_opencv no historico."
     }
