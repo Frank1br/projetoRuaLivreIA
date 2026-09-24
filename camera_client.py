@@ -38,10 +38,11 @@ except ImportError:
 # ================================================================
 # CONFIGURACAO — edite antes de rodar
 # ================================================================
-API_URL     = "https://projetorualivreia.onrender.com"
+# API_URL     = "https://projetorualivreia.onrender.com"   # producao (Render)
+API_URL     = "http://localhost:8000"
 CAMERA_ID   = 1
-EMAIL       = "testecamera@gmail.com"
-SENHA       = "testeCamera"
+EMAIL       = "frankoliveiradev@gmail.com"
+SENHA       = "Y@smin1706"
 MODEL_PATH  = "ml_models/rualivreia_flood_v1.pt"
 CONFIDENCE  = 0.25
 # ================================================================
@@ -119,7 +120,7 @@ def renovar_token(token: str, ultimo_login: float) -> tuple[str, float]:
     return token, ultimo_login
 
 
-def enviar_frame_api(frame) -> dict | None:
+def enviar_frame_api(frame, token: str) -> dict | None:
     """Envia frame para a API e retorna JSON com IPP, LPA2v, altitude."""
     sucesso, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
     if not sucesso:
@@ -127,6 +128,7 @@ def enviar_frame_api(frame) -> dict | None:
     try:
         res = requests.post(
             f"{API_URL}/flood/analyze/{CAMERA_ID}",
+            headers={"Authorization": f"Bearer {token}"},
             files={"image": ("frame.jpg", buffer.tobytes(), "image/jpeg")},
             timeout=30,
         )
@@ -221,7 +223,8 @@ def desenhar_mascaras(frame, results) -> tuple:
     }
 
 
-def desenhar_hud(frame, deteccao_local: dict, resultado_api: dict | None) -> object:
+def desenhar_hud(frame, deteccao_local: dict, resultado_api: dict | None,
+                 offline: bool = False) -> object:
     """Painel lateral com todas as informacoes da analise."""
     h, _       = frame.shape[:2]
     painel_w   = 340
@@ -298,6 +301,9 @@ def desenhar_hud(frame, deteccao_local: dict, resultado_api: dict | None) -> obj
         txt(f"  IPP ajustado: {ipp_aj:.4f}", escala=0.50, cor=cor_nivel)
         txt(f"  Classif.:     {ipp_class}", escala=0.50)
 
+    elif offline:
+        txt("MODO OFFLINE", escala=0.48, cor=(180, 180, 180))
+        txt("  Sem cota / LPA2v / IPP", escala=0.45, cor=(150, 150, 150))
     else:
         txt("API: aguardando primeiro", escala=0.45, cor=(150, 150, 150))
         txt("envio de frame...",        escala=0.45, cor=(150, 150, 150))
@@ -313,12 +319,14 @@ def desenhar_hud(frame, deteccao_local: dict, resultado_api: dict | None) -> obj
     return frame
 
 
-def iniciar_captura(source, intervalo_segundos: float, usar_modelo_local: bool):
+def iniciar_captura(source, intervalo_segundos: float, usar_modelo_local: bool,
+                    offline: bool = False):
     tipo = "RTSP" if isinstance(source, str) else f"Webcam (indice {source})"
     print(f"Fonte: {tipo}")
     print(f"Camera ID no banco: {CAMERA_ID}")
     print(f"Intervalo de analise: {intervalo_segundos}s")
-    print(f"YOLO local: {'SIM — mascaras ativas' if usar_modelo_local else 'NAO'}\n")
+    print(f"YOLO local: {'SIM — mascaras ativas' if usar_modelo_local else 'NAO'}")
+    print(f"Modo: {'OFFLINE — sem API (so deteccao local)' if offline else 'ONLINE'}\n")
 
     model = None
     if usar_modelo_local and YOLO_DISPONIVEL:
@@ -338,7 +346,7 @@ def iniciar_captura(source, intervalo_segundos: float, usar_modelo_local: bool):
     if isinstance(source, str):
         cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
-    token        = login()
+    token        = "" if offline else login()
     ultimo_login = time.time()
     ultimo_envio = 0
     ultimo_result = None
@@ -359,7 +367,8 @@ def iniciar_captura(source, intervalo_segundos: float, usar_modelo_local: bool):
             continue
         frames_error = 0
 
-        token, ultimo_login = renovar_token(token, ultimo_login)
+        if not offline:
+            token, ultimo_login = renovar_token(token, ultimo_login)
         agora = time.time()
 
         # YOLO local — desenhar mascaras em tempo real
@@ -375,9 +384,9 @@ def iniciar_captura(source, intervalo_segundos: float, usar_modelo_local: bool):
             frame, deteccao_local = desenhar_mascaras(frame, results)
 
         # Enviar para API no intervalo definido
-        if agora - ultimo_envio >= intervalo_segundos:
+        if not offline and agora - ultimo_envio >= intervalo_segundos:
             print(f"[{datetime.now().strftime('%H:%M:%S')}] Enviando para API...")
-            resultado_api = enviar_frame_api(frame)
+            resultado_api = enviar_frame_api(frame, token)
             ultimo_envio  = agora
 
             if resultado_api:
@@ -395,7 +404,7 @@ def iniciar_captura(source, intervalo_segundos: float, usar_modelo_local: bool):
                 print(f"  Altitude: {alt_m}m ({alt_c})")
                 print()
 
-        display = desenhar_hud(frame.copy(), deteccao_local, ultimo_result)
+        display = desenhar_hud(frame.copy(), deteccao_local, ultimo_result, offline)
         cv2.imshow("RuaLivreIA — Monitoramento ao Vivo", display)
 
         if cv2.waitKey(1) & 0xFF == ord('q'):
@@ -418,6 +427,7 @@ Exemplos:
   python camera_client.py --fps 10             Analisa a cada 10s
   python camera_client.py --rtsp rtsp://...    Camera RTSP
   python camera_client.py --no-model           Sem mascaras locais
+  python camera_client.py --offline            So deteccao local, sem API
         """
     )
     parser.add_argument("--camera",    type=int,   default=0,    help="Indice da webcam (padrao: 0)")
@@ -427,6 +437,7 @@ Exemplos:
     parser.add_argument("--api",       type=str,   default=None, help="URL da API")
     parser.add_argument("--check",     action="store_true",      help="Lista cameras e sai")
     parser.add_argument("--no-model",  action="store_true",      help="Desativa YOLO local")
+    parser.add_argument("--offline",   action="store_true",      help="Nao usa a API (sem login, sem cota/LPA2v/IPP)")
 
     args = parser.parse_args()
 
@@ -439,4 +450,4 @@ Exemplos:
         sys.exit(0)
 
     source = args.rtsp if args.rtsp else args.camera
-    iniciar_captura(source, args.fps, not args.no_model)
+    iniciar_captura(source, args.fps, not args.no_model, args.offline)
