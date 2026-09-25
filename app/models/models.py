@@ -48,6 +48,8 @@ class DeteccaoIA(Base):
     confianca = Column(Float)
     imagem_url = Column(String(500))
     nivel_agua_estimado = Column(Float)
+    mu_yolo = Column(Float)        # evidencia favoravel (Especialista 1)
+    lambda_opencv = Column(Float)  # evidencia desfavoravel (Especialista 2)
 
     camera = relationship("Camera", back_populates="deteccoes")
     alagamentos = relationship("Alagamento", back_populates="deteccao")

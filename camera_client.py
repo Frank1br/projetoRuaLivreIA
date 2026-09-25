@@ -376,6 +376,9 @@ def iniciar_captura(source, intervalo_segundos: float, usar_modelo_local: bool,
             "coverage": 0, "confidence": 0,
             "regions": 0, "nivel": "SEM_ALAGAMENTO"
         }
+        # Frame limpo para a API: o Especialista 2 (Canny) nao pode medir
+        # as mascaras e rotulos desenhados pelo Especialista 1 (YOLO).
+        frame_bruto = frame.copy()
         if model is not None:
             results = model.predict(
                 source=frame, conf=CONFIDENCE,
@@ -386,7 +389,7 @@ def iniciar_captura(source, intervalo_segundos: float, usar_modelo_local: bool,
         # Enviar para API no intervalo definido
         if not offline and agora - ultimo_envio >= intervalo_segundos:
             print(f"[{datetime.now().strftime('%H:%M:%S')}] Enviando para API...")
-            resultado_api = enviar_frame_api(frame, token)
+            resultado_api = enviar_frame_api(frame_bruto, token)
             ultimo_envio  = agora
 
             if resultado_api:

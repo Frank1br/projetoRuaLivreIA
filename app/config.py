@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     app_name: str
     debug: bool
     google_elevation_api_key: Optional[str] = None
+    # Kernel do filtro Gaussiano do Especialista 2 (OpenCV). 0 = sem filtro.
+    gauss_kernel: int = 15
 
     class Config:
         env_file = ".env"

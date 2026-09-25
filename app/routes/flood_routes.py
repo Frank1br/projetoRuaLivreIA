@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.database import get_db
 from app.models import Camera, DeteccaoIA, Alagamento, NivelRisco, LogIA
 from app.schemas import AlagamentoResponse
-from app.services.detection_service import analyze_frame
+from app.services.detection_service import analyze_frame, ImagemIlegivelError
 from app.services.alert_service import criar_alerta
 from app.services.validators import validar_camera_existe
 from app.auth.dependencies import get_current_user, require_admin
@@ -18,6 +18,7 @@ from app.services.altitude_service import (
 )
 from app.services.ipp_service import calcular_ipp, calcular_ipp_todas_cameras
 from app.services.paraconsistent import MonitorAlagamentoParaconsistente
+from app.services.alert_service import ESTADOS_DUVIDA
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/flood", tags=["Deteccao de Alagamento"])
@@ -39,6 +40,8 @@ async def analyze_camera_frame(
     # 1. Rodar pipeline de IAs (YOLO e OpenCV)
     try:
         resultado = await analyze_frame(image)
+    except ImagemIlegivelError as e:
+        raise HTTPException(422, str(e))
     except Exception as e:
         log = LogIA(
             camera_id=camera_id,
@@ -50,17 +53,25 @@ async def analyze_camera_frame(
         db.commit()
         raise HTTPException(500, f"Erro ao processar imagem: {str(e)}")
 
-    # 2. Salvar deteccao
+    # 2. Analise Paraconsistente LPA2v (IA vs Visao Classica), calculada no pipeline.
+    # Vem antes do registro: o estado logico tem poder de veto sobre o alerta.
+    analise_lpa = resultado["analise_paraconsistente"]
+    estado_logico = analise_lpa["estado_logico"]
+
+    # 3. Salvar deteccao (com as evidencias dos dois especialistas)
     deteccao = DeteccaoIA(
         camera_id=camera_id,
         confianca=resultado["confidence"],
         nivel_agua_estimado=resultado["coverage_percent"],
+        mu_yolo=resultado["mu_yolo"],
+        lambda_opencv=resultado["lambda_opencv"],
     )
     db.add(deteccao)
     db.flush()
 
-    # 3. Registrar alagamento se detectado
-    if resultado["nivel"] != "SEM_ALAGAMENTO":
+    # 4. Registrar alagamento se detectado e nao refutado pela LPA2v.
+    # Estados de duvida ficam "em_verificacao" ate auditoria humana.
+    if resultado["nivel"] != "SEM_ALAGAMENTO" and estado_logico != "FALSO":
         risco = db.query(NivelRisco).filter(
             NivelRisco.limite_min <= resultado["coverage_percent"],
             NivelRisco.limite_max >= resultado["coverage_percent"],
@@ -74,40 +85,38 @@ async def analyze_camera_frame(
             nivel_agua=resultado["coverage_percent"],
             confianca=resultado["confidence"],
             localizacao=camera.localizacao,
-            status="ativo",
+            status="em_verificacao" if estado_logico in ESTADOS_DUVIDA else "ativo",
         )
         db.add(alagamento)
         db.flush()
-        criar_alerta(db, alagamento.id, resultado["nivel"])
+        criar_alerta(
+            db, alagamento.id, resultado["nivel"],
+            estado_logico=estado_logico,
+            mu_er=analise_lpa["evidencia_real_resultante"],
+        )
 
-    # 4. Log de processamento
+    # 5. Log de processamento
     log = LogIA(
         camera_id=camera_id,
         tempo_processamento=resultado["tempo_processamento_ms"],
         erro=False,
-        descricao=f"Nivel: {resultado['nivel']}, Cobertura: {resultado['coverage_percent']}%"
+        descricao=f"Nivel: {resultado['nivel']}, Cobertura: {resultado['coverage_percent']}%, LPA2v: {estado_logico}"
     )
     db.add(log)
     db.commit()
 
-    # 5. Altitude com cache — persiste no banco se vier da API externa
+    # 6. Altitude com cache — persiste no banco se vier da API externa
     settings       = get_settings()
     altitude       = get_altitude_com_cache(db, camera, google_api_key=settings.google_elevation_api_key)
     risco_alt      = classificar_risco_altimetrico(altitude)
     fator_risco    = calcular_fator_risco_altimetrico(altitude)
     score_ajustado = resultado["coverage_percent"] * fator_risco
 
-    # 6. Analise Paraconsistente LPA2v (IA vs Visao Classica)
-    # Extrai a evidencia favoravel (mu) e desfavoravel (lambda) e insere no NAP
-    analise_lpa = monitor_lpa.analisar_ponto(
-        mu_yolo=resultado["mu_yolo"],
-        lambda_opencv=resultado["lambda_opencv"]
-    )
-
     # 7. IPP ajustado pelo grau de Evidencia Real da LPA2v (mu_ER)
-    # mu_ER varia entre 0 e 1 e estabiliza o indice usando as duas IAs
+    # Fator 2*mu_ER: neutro em mu_ER=0.5, amplifica com certeza real positiva
+    # e atenua com certeza real negativa.
     ipp_data  = calcular_ipp(db, camera_id, dias=30)
-    ipp_aj    = ipp_data["ipp"] * (1 + analise_lpa["evidencia_real_resultante"])
+    ipp_aj    = ipp_data["ipp"] * (2 * analise_lpa["evidencia_real_resultante"])
 
     return {
         "camera_id":               camera_id,
@@ -210,15 +219,16 @@ def analise_paraconsistente_camera(
     if not ultima:
         raise HTTPException(404, "Nenhuma deteccao encontrada para esta camera")
 
-    # NOTA PARA O ARTIGO: Como o histórico no banco de dados ainda não possui
-    # o lambda_opencv, usamos um valor paracompleto/indeterminado temporario (0.5)
-    # para a evidência desfavorável a fim de não quebrar a rota GET.
-    mu_historico = ultima.confianca or 0.0
-    lambda_historico = 0.5 
+    if ultima.mu_yolo is None or ultima.lambda_opencv is None:
+        raise HTTPException(
+            409,
+            "A ultima deteccao desta camera e anterior ao registro das evidencias "
+            "(mu, lambda). Envie um novo frame para gerar a analise paraconsistente."
+        )
 
     analise = monitor_lpa.analisar_ponto(
-        mu_yolo=mu_historico,
-        lambda_opencv=lambda_historico
+        mu_yolo=ultima.mu_yolo,
+        lambda_opencv=ultima.lambda_opencv
     )
 
     return {
@@ -226,5 +236,4 @@ def analise_paraconsistente_camera(
         "deteccao_id": ultima.id,
         "data_hora":   str(ultima.data_hora),
         "analise_historica": analise,
-        "nota": "O banco de dados precisa ser atualizado para salvar lambda_opencv no historico."
     }

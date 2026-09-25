@@ -10,8 +10,10 @@ python-jose[cryptography]>=3.3.0
 passlib[bcrypt]>=1.7.4
 bcrypt==4.0.1
 python-multipart>=0.0.9
-ultralytics>=8.3.0
-opencv-python>=4.10.0
+ultralytics==8.4.161
+torch==2.14.0
+opencv-python==5.0.0.93
 pillow>=10.0.0
 python-dotenv>=1.0.0
 requests>=2.32.0
+pytest>=8.0.0

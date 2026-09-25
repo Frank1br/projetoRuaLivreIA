@@ -61,6 +61,20 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 #         db.close()
 
 
+@app.on_event("startup")
+def migrar_evidencias_lpa2v():
+    """Adiciona as evidencias dos especialistas (mu, lambda) em deteccao_ia,
+    para que a analise paraconsistente historica use valores reais."""
+    from app.database import SessionLocal
+    db = SessionLocal()
+    try:
+        db.execute(text("ALTER TABLE deteccao_ia ADD COLUMN IF NOT EXISTS mu_yolo DOUBLE PRECISION"))
+        db.execute(text("ALTER TABLE deteccao_ia ADD COLUMN IF NOT EXISTS lambda_opencv DOUBLE PRECISION"))
+        db.commit()
+    finally:
+        db.close()
+
+
 @app.get("/", tags=["Health"])
 def root():
     return {"app": settings.app_name, "status": "online"}

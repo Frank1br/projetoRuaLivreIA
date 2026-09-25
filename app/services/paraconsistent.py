@@ -3,6 +3,8 @@ Lógica Paraconsistente Anotada de dois valores (LPA2v).
 Implementação baseada no Nó de Análise Paraconsistente (NAP)
 utilizando dois especialistas: IA (YOLO) e Visão Clássica (OpenCV).
 """
+import math
+
 
 class ParaAnalisador:
     def __init__(self, limite_certeza=0.3, limite_contradicao=0.3):
@@ -20,10 +22,13 @@ class ParaAnalisador:
         Gc = mu - lambda_           # Grau de Certeza
         Gct = mu + lambda_ - 1      # Grau de Contradição
 
-        # 3. Grau de Evidência Real Resultante[cite: 5, 16]
-        mu_er = (Gc + 1) / 2
+        # 3. ParaExtrctr: extrai os efeitos da contradição
+        d, GcR = self._extrair_contradicao(Gc, Gct)
 
-        # 4. Classificar estado lógico
+        # 4. Grau de Evidência Real Resultante[cite: 5, 16]
+        mu_er = (GcR + 1) / 2
+
+        # 5. Classificar estado lógico (usa Gc e Gct brutos)
         estado = self._classificar_estado(Gc, Gct)
 
         return {
@@ -31,10 +36,29 @@ class ParaAnalisador:
             "lambda": round(lambda_, 4),
             "grau_certeza": round(Gc, 4),
             "grau_contradicao": round(Gct, 4),
+            "distancia_logica": round(d, 4),
+            "grau_certeza_real": round(GcR, 4),
             "evidencia_real_resultante": round(mu_er, 4),
             "estado_logico": estado["nome"],
             "recomendacao": estado["acao"],
         }
+
+    def _extrair_contradicao(self, Gc: float, Gct: float) -> tuple[float, float]:
+        """
+        Algoritmo ParaExtrctr: calcula a distância lógica d ao ponto de
+        certeza máxima e o Grau de Certeza Real (GcR).
+        Retorna (d, GcR).
+        """
+        d = math.sqrt((1 - abs(Gc)) ** 2 + Gct ** 2)
+
+        if d >= 1 or Gc == 0:
+            GcR = 0.0  # contradição anula a certeza
+        elif Gc > 0:
+            GcR = 1 - d
+        else:
+            GcR = d - 1
+
+        return d, GcR
 
     def _classificar_estado(self, Gc: float, Gct: float) -> dict:
         """Classifica o estado lógico baseado nos limites do reticulado."""
