@@ -2,210 +2,215 @@
 
 **Branch:** `artigoIC`
 **Artigo de referência:** `Sistema Especialista Para Validação De Alagamentos Urbanos utilizando Visão Computacional e Lógica Paraconsistente Anotada .docx`
-**Data:** 2026-09-24
+**Criado em:** 2026-09-24 · **Atualizado em:** 2026-09-25
 
-Objetivo: fazer o código produzir exatamente os valores da Tabela 1 do artigo e
-tornar verdadeiras as afirmações sobre retenção de alarmes espúrios.
+Objetivo: fazer o sistema **calcular** a Tabela 1 do artigo a partir das imagens
+originais, executando o pipeline completo, e tornar verdadeiras as afirmações
+sobre retenção de alarmes espúrios. Nada de μ ou λ digitados à mão.
 
----
-
-## Diagnóstico
-
-O que já está correto e **não deve ser alterado**:
-
-| Item do artigo | Onde está | Situação |
-|---|---|---|
-| Especialista 1: YOLOv11 → μ | `app/services/detection_service.py:71` | OK |
-| Especialista 2: Canny → λ | `app/services/detection_service.py:26` | OK |
-| Filtro Gaussiano 15×15 | `app/services/detection_service.py:23` | OK |
-| `Gc = μ − λ` | `app/services/paraconsistent.py:20` | OK |
-| `Gct = μ + λ − 1` | `app/services/paraconsistent.py:21` | OK |
-| Classificação dos 4 estados | `app/services/paraconsistent.py:39-50` | OK — bate 100% com a Tabela 1 |
-
-As três lacunas, em ordem de gravidade:
-
-1. **ParaExtrctr ausente** — não existe cálculo de distância lógica `d` nem de
-   Grau de Certeza Real `GcR`. O código usa `Gc` cru em `mu_er = (Gc + 1) / 2`.
-2. **LPA2v sem poder de veto** — `criar_alerta()` é chamado em
-   `app/routes/flood_routes.py:81`, antes e independentemente da análise
-   paraconsistente (linha 102).
-3. **μER aplicado como `(1 + μER)`** no IPP (`app/routes/flood_routes.py:110`),
-   fator entre 1 e 2 que só amplifica.
-
-Divergência numérica atual (verificada rodando o `ParaAnalisador` real):
-
-| Cenário | μER artigo | μER código |
-|---|---|---|
-| 1. Turbulência (antes) | 0.5000 | 0.4731 |
-| 1. Turbulência (pós-gauss) | 0.8395 | 0.8628 |
-| 2. Reflexo em canteiro | 0.5540 | 0.6434 |
-| 3. Falso negativo | 0.5000 | 0.4344 |
+```
+imagem ─┬─ YOLOv11 ──────────────► μ ─┐
+        └─ Gauss 15×15 + Canny ──► λ ─┴─► NAP: Gc, Gct ─► ParaExtrctr: d, GcR ─► μER ─► estado ─► veto/IPP
+```
 
 ---
 
-## Etapa 1 — Implementar o ParaExtrctr
+## Status
+
+| # | Etapa | Status |
+|---|---|---|
+| 1 | ParaExtrctr (`d`, `GcR`, `μER`) | ✅ Feito |
+| 2 | Especialista 2 com kernel configurável | ✅ Feito |
+| 3 | Pipeline único `analisar_imagem()` | ✅ Feito |
+| 4 | CLI `scripts/analisar_imagens.py` | ✅ Feito |
+| 5 | Especialistas independentes no `camera_client.py` | ✅ Feito |
+| 6 | Versões fixas no `requirements.txt` | ✅ Feito |
+| 7 | Testes ponta a ponta a partir das imagens | ✅ Feito (893 testes passando) |
+| 8 | Veto da LPA2v sobre alertas + multiplicador do IPP | ✅ Feito |
+| 9 | Persistir μ/λ (remover λ fixo em 0.5) | ✅ Feito (migration roda no próximo deploy) |
+| 10 | Imagem ilegível não vira λ = 1.0 | ✅ Feito |
+| 11 | Correções no texto do artigo | ⏳ Pendente (listadas em `ALTERACOES_ARTIGO.md`) |
+| 12 | Reformular λ por imagem de referência | 🔜 Trabalho futuro (opção A) |
+
+Os commits ficam a cargo do autor.
+
+---
+
+## Resultado: Tabela 1 calculada a partir das imagens
+
+Imagens originais em `tests/fixtures/` (copiadas de `~/Downloads/ImagensTesteLocaisAlagadosIC/`):
+
+| Fixture | Arquivo original |
+|---|---|
+| `cenario1_turbulencia.jpeg` | `ImagemLocalAlagado.jpeg` |
+| `cenario2_canteiro.jpeg` | `localNaoAlagado2.jpeg` |
+| `cenario3_falso_negativo.jpeg` | `ImagemLocalAlagado2.jpeg` |
+
+| Cenário | Gauss | μ | λ | Gc | Gct | d | GcR | μER | Estado | Artigo |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 Turbulência (antes) | sem | 0.9461 | 1.0000 | −0.0539 | 0.9461 | 1.3380 | 0.0000 | 0.5000 | INCONSISTENTE | ✅ |
+| 1 Turbulência (pós) | 15×15 | 0.9461 | 0.2205 | 0.7256 | 0.1666 | 0.3210 | 0.6790 | 0.8395 | VERDADEIRO | ✅ |
+| 2 Reflexo em canteiro | 15×15 | **0.3698** | 0.0886 | 0.2812 | −0.5416 | 0.9000 | 0.1000 | 0.5500 | PARACOMPLETO | ❌ artigo: μ = 0.3755 |
+| 3 Falso negativo | 15×15 | 0.0000 | 0.1313 | −0.1313 | −0.8687 | 1.2285 | 0.0000 | 0.5000 | PARACOMPLETO | ✅ |
+
+No cenário 2, a diferença de μ vem provavelmente da versão do `ultralytics`, que não
+estava fixada (os pesos do modelo são os mesmos desde 26/05). O resultado é estável
+em CPU e MPS. O teste usa o valor calculado pelo sistema, e o artigo deve ser atualizado.
+
+Para reproduzir:
+
+```
+./venv/bin/pytest -v
+./venv/bin/python scripts/analisar_imagens.py tests/fixtures/
+./venv/bin/python scripts/analisar_imagens.py tests/fixtures/ --sem-gauss
+```
+
+---
+
+## Etapa 1 — ParaExtrctr ✅
 
 **Arquivo:** `app/services/paraconsistent.py`
 
-Adicionar à classe `ParaAnalisador` o algoritmo extrator de efeitos da
-contradição (ref. [9] do artigo):
+- Novo método `_extrair_contradicao(Gc, Gct) -> (d, GcR)`:
+  ```
+  d = √((1 − |Gc|)² + Gct²)
+  GcR = 0 se d ≥ 1 ou Gc = 0;  1 − d se Gc > 0;  d − 1 se Gc < 0
+  μER = (GcR + 1) / 2
+  ```
+- `analisar()` usa `GcR` no lugar de `Gc` para calcular o `μER`.
+- Novos campos de retorno: `distancia_logica` e `grau_certeza_real`.
+- `_classificar_estado` não foi alterado: continua usando `Gc` e `Gct` brutos.
 
-```
-d = √((1 − |Gc|)² + Gct²)
+## Etapa 2 — Especialista 2 configurável ✅
 
-GcR = 0          , se d ≥ 1        (contradição anula a certeza)
-GcR = 1 − d      , se d < 1 e Gc > 0
-GcR = d − 1      , se d < 1 e Gc < 0
-GcR = 0          , se Gc = 0
+**Arquivos:** `app/services/detection_service.py`, `app/config.py`
 
-μER = (GcR + 1) / 2
-```
+- `especialista_opencv_desfavoravel(image_path, kernel_gauss=15)`, em que `0`/`None` significa sem filtro.
+- Nova configuração `GAUSS_KERNEL` (padrão 15). O "antes do ajuste" do cenário 1
+  era **Canny sem filtro Gaussiano**, confirmado ao reproduzir λ = 1.0000.
 
-Mudanças concretas:
+## Etapa 3 — Pipeline único ✅
 
-- Novo método `_extrair_contradicao(Gc, Gct) -> tuple[float, float]` devolvendo
-  `(d, GcR)`.
-- Em `analisar()`, trocar `mu_er = (Gc + 1) / 2` por `mu_er = (GcR + 1) / 2`.
-- Acrescentar ao dicionário de retorno: `"distancia_logica"` (d) e
-  `"grau_certeza_real"` (GcR), ambos com `round(..., 4)`.
+**Arquivo:** `app/services/detection_service.py`
 
-**Critério de aceite:** os quatro cenários da Tabela 1 devem reproduzir
-`d`, `GcR` e `μER` com 4 casas decimais. A fórmula de `d` já foi validada
-contra os valores do artigo (1.3380, 0.3210, 0.8920, 1.2285 — batem exatos).
+- `analisar_imagem(path, kernel_gauss=None) -> dict` executa YOLO → μ, OpenCV → λ e
+  NAP/ParaExtrctr, e devolve também `analise_paraconsistente`.
+- `analyze_frame()` (usado pela API) só grava o upload num arquivo temporário e chama
+  `analisar_imagem()`. A API, o CLI e os testes executam o mesmo código.
 
-**Atenção:** não mexer em `_classificar_estado`. Os estados já estão corretos;
-a classificação continua usando `Gc` e `Gct` brutos, não `GcR`.
+## Etapa 4 — CLI de análise ✅
 
----
+**Arquivo:** `scripts/analisar_imagens.py`
 
-## Etapa 2 — Dar poder de veto à LPA2v
+`python scripts/analisar_imagens.py <imagem|pasta> [--sem-gauss | --kernel N]`
+imprime uma linha por imagem no formato da Tabela 1.
 
-**Arquivo:** `app/routes/flood_routes.py`
+## Etapa 5 — Especialistas independentes ✅
 
-Hoje o fluxo é: detecta → grava alagamento → **cria alerta** → ... → analisa LPA2v.
-Precisa passar a ser: detecta → analisa LPA2v → grava alagamento → decide o alerta.
+**Arquivo:** `camera_client.py`
 
-Reordenação necessária:
+Antes, o cliente desenhava as máscaras do YOLO no frame e enviava **esse frame
+pintado** para a API. O Canny (Especialista 2) media as bordas desenhadas pelo
+Especialista 1. Agora o cliente envia `frame_bruto`, uma cópia do frame feita antes de desenhar.
 
-1. Mover o bloco da análise paraconsistente (linhas 100-105) para **antes** do
-   bloco de registro de alagamento (linha 62).
-2. Passar o estado lógico para a decisão de alerta.
+## Etapa 6 — Reprodutibilidade ✅
 
-**Política de acionamento proposta** (derivada da discussão do artigo):
+**Arquivo:** `requirements.txt`
 
-| Estado lógico | Ação |
+`ultralytics==8.4.161`, `torch==2.14.0`, `opencv-python==5.0.0.93` e `pytest>=8.0.0`.
+Também foi criado o `pytest.ini` (`testpaths = tests`, `pythonpath = .`).
+
+## Etapa 7 — Testes ✅
+
+| Arquivo | O que cobre |
 |---|---|
-| `VERDADEIRO` | Alerta de emergência normal (comportamento atual) |
-| `FALSO` | Nenhum alerta |
-| `INCONSISTENTE` | **Retém** emergência. Emite aviso técnico para auditoria humana |
-| `PARACOMPLETO` | **Retém** emergência. Emite aviso de dúvida |
-| `INDETERMINADO` | **Retém** emergência |
+| `tests/test_tabela1.py` | Os 4 cenários da Tabela 1 **a partir das imagens** (tolerância 1e-4) e a imagem ilegível |
+| `tests/test_paraconsistent.py` | Propriedades do NAP numa grade 21×21 de (μ, λ): `d ≥ 1 ⇒ GcR = 0`, `μER ∈ [0,1]`, \|GcR\| ≤ \|Gc\|, simetria μ↔λ e vértices do reticulado |
+| `tests/test_veto_alertas.py` | Veto dos alertas a partir das imagens, com uma sessão falsa (sem banco) |
 
-**Arquivo:** `app/services/alert_service.py`
+Resultado: **893 testes passando.**
 
-- `criar_alerta()` ganha o parâmetro `estado_logico: str`.
-- Se o estado não for `VERDADEIRO`, não emitir a mensagem de emergência;
-  gravar mensagem de auditoria (ex.: `"DÚVIDA/ALERTA TÉCNICO: estado
-  INCONSISTENTE (μER=0.5000). Requer verificação humana."`).
+## Etapa 8 — Veto da LPA2v e IPP ✅
 
-O model `Alerta` (`app/models/models.py:104`) **não tem** campo para distinguir
-tipo de alerta. Duas opções:
+**Arquivos:** `app/routes/flood_routes.py`, `app/services/alert_service.py`
 
-- **(a) Sem migration** — codificar o tipo no texto de `mensagem`. Mais rápido,
-  suficiente para o artigo.
-- **(b) Com migration** — adicionar coluna `tipo` (`emergencia` / `auditoria`).
-  Mais limpo, mas exige alterar o banco de produção e o app mobile que consome
-  os alertas.
+Novo fluxo: detecta → **LPA2v** → grava a detecção → grava o alagamento → decide o alerta.
 
-Recomendação: **(a)** para fechar o artigo; (b) fica como trabalho futuro.
+| Estado lógico | Alagamento | Alerta |
+|---|---|---|
+| `VERDADEIRO` | `ativo` | Emergência (MODERADO/SEVERO), como antes |
+| `FALSO` | não registrado | nenhum |
+| `INCONSISTENTE` / `PARACOMPLETO` / `INDETERMINADO` | `em_verificacao` | `DÚVIDA/ALERTA TÉCNICO: estado X (μER=…). Requer verificação humana.` |
 
-**Critério de aceite:** um frame com cobertura alta (nível SEVERO) mas estado
-`INCONSISTENTE` não pode gerar alerta de emergência.
+- `criar_alerta(db, alagamento_id, nivel, estado_logico, mu_er)`.
+- Opção (a): o tipo do alerta fica no texto da mensagem, sem migration na tabela `alerta`.
+- Os dashboards contam só alagamentos `ativo`, então os que estão em verificação não aparecem como confirmados.
+- IPP: `ipp_aj = ipp × (2·μER)`, com fator neutro quando μER = 0.5. **Confirmar com o coautor.**
+- Critério de aceite verificado: o cenário 1 sem Gauss (cobertura 25,35%, MODERADO,
+  INCONSISTENTE) **não** gera alerta de emergência.
 
----
+## Etapa 9 — μ e λ persistidos ✅
 
-## Etapa 3 — Corrigir o multiplicador do IPP
+**Arquivos:** `app/models/models.py`, `app/main.py`, `app/routes/flood_routes.py`
 
-**Arquivo:** `app/routes/flood_routes.py:110`
+- Novas colunas `deteccao_ia.mu_yolo` e `deteccao_ia.lambda_opencv` (Float, nullable).
+- Migration no startup: `ALTER TABLE deteccao_ia ADD COLUMN IF NOT EXISTS ...`.
+  ⚠️ **Roda no banco de produção (Neon) no próximo deploy.** O comando é idempotente.
+  A API não foi iniciada localmente porque o `.env` aponta para produção.
+- `GET /flood/paraconsistent/{camera_id}` usa os valores reais. Detecções antigas, sem λ,
+  recebem **409** com orientação para enviar um novo frame. O λ fixo em 0.5 foi removido.
 
-Atual:
+## Etapa 10 — Imagem ilegível ✅
 
-```python
-ipp_aj = ipp_data["ipp"] * (1 + analise_lpa["evidencia_real_resultante"])
-```
+**Arquivos:** `app/services/detection_service.py`, `app/routes/flood_routes.py`, `scripts/analisar_imagens.py`
 
-O problema: com μER = 0.5000 (neutralidade total, sistema em dúvida), o IPP
-ainda é multiplicado por 1.5 — a dúvida *aumenta* a periculosidade.
+- Antes: se o OpenCV não conseguia ler a imagem, o Especialista 2 devolvia λ = 1.0
+  ("certeza de que não há alagamento"). O YOLO lê formatos que o OpenCV não lê
+  (ex.: `Album.jpg` é AVIF, lido via Pillow), então os especialistas opinavam sobre coisas diferentes.
+- Agora: `analisar_imagem()` testa a leitura antes dos dois especialistas e lança
+  `ImagemIlegivelError`. A API responde **422**, sem gravar detecção, alagamento ou alerta.
+  O CLI marca a imagem como ilegível e segue para a próxima.
 
-Proposta:
+## Etapa 11 — Texto do artigo ⏳
 
-```python
-ipp_aj = ipp_data["ipp"] * (2 * analise_lpa["evidencia_real_resultante"])
-```
+Ainda não foi feita, por decisão do autor. Tudo o que precisa mudar está em
+**`ALTERACOES_ARTIGO.md`**:
+- os valores do cenário 2;
+- 7 contradições entre o texto e o sistema;
+- 10 correções de fórmula, notação e forma;
+- os textos sugeridos para a limitação e para os trabalhos futuros.
 
-Assim μER = 0.5 → fator 1.0 (neutro), μER = 0.8395 → fator 1.679 (amplifica),
-μER = 0.2 → fator 0.4 (atenua). Isso corresponde a "multiplicador paramétrico
-ajustando o IPP" do artigo, e mantém a neutralidade onde o reticulado a define.
+## Etapa 12 — λ por imagem de referência 🔜 (trabalho futuro)
 
-**Decisão pendente:** confirmar com o coautor se a intenção era esta. O artigo
-não explicita a forma do multiplicador — vale tornar explícito no texto final.
+**Decisão (opção A):** o artigo mantém o λ atual e declara a limitação.
 
----
+Achado que motivou a decisão: o λ não distingue pista seca de pista alagada.
 
-## Etapa 4 — Testes de regressão contra a Tabela 1
+| Imagem | λ | Estado |
+|---|---|---|
+| `localNaoAlagado.jpeg` (seca) | 0.1322 | PARACOMPLETO |
+| Cenário 3 (alagada) | 0.1313 | PARACOMPLETO |
 
-Não existe diretório de testes no projeto. Criar `tests/test_paraconsistent.py`
-com os quatro cenários do artigo como casos fixos:
+- Água com chuva ou turbulência gera arestas. Pistas secas filmadas por câmeras de
+  monitoramento (baixa resolução, compressão) são as superfícies mais lisas do conjunto.
+- O conjunto atual mistura fontes: todas as secas são de câmera de trânsito e todas as
+  alagadas são fotos de celular. Não dá para calibrar um limiar confiável com ele.
 
-```python
-CASOS = [
-    # (mu,    lambda, d,      GcR,    muER,   estado)
-    (0.9461, 1.0000, 1.3380, 0.0000, 0.5000, "INCONSISTENTE"),
-    (0.9461, 0.2205, 0.3210, 0.6790, 0.8395, "VERDADEIRO"),
-    (0.3755, 0.0886, 0.8920, 0.1080, 0.5540, "PARACOMPLETO"),
-    (0.0000, 0.1313, 1.2285, 0.0000, 0.5000, "PARACOMPLETO"),
-]
-```
-
-Tolerância de 1e-4. Isso trava os números do artigo contra regressões futuras
-e serve como evidência de reprodutibilidade na defesa.
-
-Requer `pip install pytest` (não está em `requirements.txt` — adicionar).
-
----
-
-## Etapa 5 — Correções no texto do artigo
-
-Independentes do código, mas necessárias antes da submissão:
-
-1. **Fórmula quebrada** — `μER = GcR + 12` aparece duas vezes (seções
-   Introdução e Materiais e Métodos). A barra da fração se perdeu na
-   formatação. Deve ser `μER = (GcR + 1) / 2`.
-2. **Notação inconsistente** — a Introdução chama `GcR`; a Tabela 1 e a
-   discussão chamam `𝐺ER`. Unificar em um dos dois.
-3. **Fórmula de `d` não aparece no texto** — a distância lógica é usada em
-   toda a discussão e está na Tabela 1, mas `d = √((1 − |Gc|)² + Gct²)` nunca
-   é apresentada. Incluir na seção de Materiais e Métodos, junto das equações
-   de `Gc` e `Gct`.
-4. **Regra de corte `d ≥ 1`** — é o mecanismo central dos cenários 1 e 3;
-   merece ser enunciada explicitamente, e não apenas mencionada em prosa
-   ("como a distância excedeu o limite unitário de consistência").
+Proposta para depois da submissão:
+- Para cada câmera fixa, cadastrar um frame de referência com a via seca e um polígono da pista.
+- λ passa a ser a fração das bordas da referência (faixas, meio-fio) que continuam
+  visíveis no frame atual, dentro do polígono.
+- Validar com pares de imagens seca/alagada **da mesma câmera**, de dia e de noite.
 
 ---
 
-## Ordem de execução
+## Riscos e pendências
 
-1. Etapa 1 (ParaExtrctr) — isolada, sem efeito colateral.
-2. Etapa 4 (testes) — valida a Etapa 1 imediatamente.
-3. Etapa 3 (IPP) — uma linha, depende do μER correto.
-4. Etapa 2 (veto de alertas) — a mais invasiva, mexe na ordem do endpoint.
-5. Etapa 5 (texto) — em paralelo, sem dependência de código.
-
-## Riscos
-
-- A Etapa 2 altera o comportamento observável da API consumida pelo app mobile
-  (`projetoRuaLivreMobile`). Menos alertas vão ser criados. Verificar se o app
-  trata lista vazia de alertas.
-- `ipp_aj` muda de faixa na Etapa 3; qualquer dashboard que assuma a faixa
-  antiga precisa ser reconferido.
-- Nada aqui altera o banco de dados se a opção (a) da Etapa 2 for adotada.
+- **Deploy:** a migration da Etapa 9 roda automaticamente no banco de produção.
+- **App mobile (`projetoRuaLivreMobile`):** menos alertas de emergência serão criados, e
+  os alagamentos em dúvida ficam `em_verificacao`. Verificar se o app trata esse status e listas vazias.
+- **Faixa do `ipp_aj`:** mudou de `[1×, 2×]` para `[0×, 2×]`. Conferir os dashboards que usam o IPP ajustado.
+- **Classificação do IPP:** vem só do IPP base (histórico), e o μER não a altera. Isso contradiz
+  a frase do cenário 1 no artigo (ver `ALTERACOES_ARTIGO.md`, item 2.4).
+- **Segurança:** `camera_client.py:45` tem uma senha em texto puro num arquivo versionado.
+  Trocar a senha e ler o valor de uma variável de ambiente.
